@@ -127,6 +127,9 @@
 				<artifactId>maven-surefire-plugin</artifactId>
 				<version>2.19.1</version>
 				<configuration>
+					<!-- JDK 24 and later limit the total size of XML entities to 100,000 characters,
+					     which the W3C test cases in all.rdf exceed: without this, none of them ran. -->
+					<argLine>-Djdk.xml.totalEntitySizeLimit=0</argLine>
 					<excludes>
 						<exclude>**/BlockingValidatorTest.java</exclude>
 					</excludes>
