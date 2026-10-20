@@ -94,7 +94,8 @@ public class InstanceManager {
     protected boolean m_readingOffFoundPossibleConceptInstance;
     protected boolean m_readingOffFoundPossiblePropertyInstance;
     protected final Map<Individual,Set<Individual>> m_individualToEquivalenceClass;
-    protected Map<Set<Individual>,Set<Set<Individual>>> m_individualToPossibleEquivalenceClass;
+    /** individuals that may be the same, from nondeterministic merges, not tested yet (both directions) */
+    protected Map<Individual,Set<Individual>> m_individualToPossiblySameIndividuals;
     protected final ExtensionTable.Retrieval m_binaryRetrieval0Bound;
     protected final ExtensionTable.Retrieval m_binaryRetrieval1Bound;
     protected final ExtensionTable.Retrieval m_ternaryRetrieval1Bound;
@@ -127,7 +128,7 @@ public class InstanceManager {
             m_individualsForNodes=new HashMap<>();
             m_canonicalNodeToDetMergedNodes=new HashMap<>();
             m_canonicalNodeToNonDetMergedNodes=new HashMap<>();
-            m_individualToPossibleEquivalenceClass=null;
+            m_individualToPossiblySameIndividuals=null;
 
             m_topConcept=AtomicConcept.THING;
             m_bottomConcept=AtomicConcept.NOTHING;
@@ -604,28 +605,62 @@ public class InstanceManager {
         }
     }
     protected void initializeSameAs() {
-        m_individualToPossibleEquivalenceClass=new HashMap<>();
+        // The deterministic merges first, so that the equivalence classes are complete when the
+        // nondeterministic merges refer to them. Each equivalence class used to be extended
+        // only for one of its members, so the others kept an incomplete class, and the classes
+        // were the keys of a map while being changed.
+        m_individualToPossiblySameIndividuals=new HashMap<>();
         for (Node node : m_individualsForNodes.keySet()) {
             Node mergedInto=node.getMergedInto();
-            if (mergedInto!=null) {
+            if (mergedInto!=null && node.getMergedIntoDependencySet().isEmpty()) {
+                Individual individual2=m_individualsForNodes.get(mergedInto);
+                if (individual2!=null)
+                    mergeEquivalenceClasses(m_individualsForNodes.get(node),individual2);
+            }
+            m_interruptFlag.checkInterrupt();
+        }
+        for (Node node : m_individualsForNodes.keySet()) {
+            Node mergedInto=node.getMergedInto();
+            if (mergedInto!=null && !node.getMergedIntoDependencySet().isEmpty()) {
                 Individual individual1=m_individualsForNodes.get(node);
                 Individual individual2=m_individualsForNodes.get(mergedInto);
-                Set<Individual> individual1Equivalences=m_individualToEquivalenceClass.get(individual1);
-                Set<Individual> individual2Equivalences=m_individualToEquivalenceClass.get(individual2);
-                if (node.getMergedIntoDependencySet().isEmpty()) {
-                    individual1Equivalences.addAll(individual2Equivalences);
-                    m_individualToEquivalenceClass.put(individual2, individual1Equivalences);
-                }
-                else {
-                    Set<Set<Individual>> possibleEquivalenceClasses=m_individualToPossibleEquivalenceClass.get(individual1Equivalences);
-                    if (possibleEquivalenceClasses==null) {
-                        possibleEquivalenceClasses=new HashSet<>();
-                        m_individualToPossibleEquivalenceClass.put(individual1Equivalences,possibleEquivalenceClasses);
-                    }
-                    possibleEquivalenceClasses.add(individual2Equivalences);
+                if (individual2!=null && m_individualToEquivalenceClass.get(individual1)!=m_individualToEquivalenceClass.get(individual2)) {
+                    addPossiblySame(individual1,individual2);
+                    addPossiblySame(individual2,individual1);
                 }
             }
             m_interruptFlag.checkInterrupt();
+        }
+    }
+    /**
+     * @param individual1 individual1
+     * @param individual2 individual2
+     * @return the merged equivalence class of both, which every member now maps to
+     */
+    protected Set<Individual> mergeEquivalenceClasses(Individual individual1,Individual individual2) {
+        Set<Individual> class1=m_individualToEquivalenceClass.get(individual1);
+        Set<Individual> class2=m_individualToEquivalenceClass.get(individual2);
+        if (class1!=class2) {
+            class1.addAll(class2);
+            for (Individual individual : class2)
+                m_individualToEquivalenceClass.put(individual,class1);
+        }
+        return class1;
+    }
+    protected void addPossiblySame(Individual individual1,Individual individual2) {
+        Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.get(individual1);
+        if (possiblySame==null) {
+            possiblySame=new HashSet<>();
+            m_individualToPossiblySameIndividuals.put(individual1,possiblySame);
+        }
+        possiblySame.add(individual2);
+    }
+    protected void removePossiblySame(Individual individual1,Individual individual2) {
+        Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.get(individual1);
+        if (possiblySame!=null) {
+            possiblySame.remove(individual2);
+            if (possiblySame.isEmpty())
+                m_individualToPossiblySameIndividuals.remove(individual1);
         }
     }
     protected boolean readOffTypes(Individual ind, Node nodeForIndividual) {
@@ -1360,40 +1395,21 @@ public class InstanceManager {
      * @return same individuals
      */
     public Set<Individual> getSameAsIndividuals(Individual individual) {
+        // test each individual that a member of the class may be the same as; an individual
+        // that is, brings its class and the individuals it may be the same as
         Set<Individual> equivalenceClass=m_individualToEquivalenceClass.get(individual);
-        Set<Set<Individual>> possiblySameEquivalenceClasses=m_individualToPossibleEquivalenceClass.get(equivalenceClass);
-        if (possiblySameEquivalenceClasses!=null) {
-            while (!possiblySameEquivalenceClasses.isEmpty()) {
-                Set<Individual> possiblyEquivalentClass=possiblySameEquivalenceClasses.iterator().next();
-                possiblySameEquivalenceClasses.remove(possiblyEquivalentClass);
-                if (possiblySameEquivalenceClasses.isEmpty())
-                    m_individualToPossibleEquivalenceClass.remove(equivalenceClass);
-                Individual possiblyEquivalentIndividual=possiblyEquivalentClass.iterator().next();
-                if (isSameIndividual(equivalenceClass.iterator().next(), possiblyEquivalentIndividual)) {
-                    equivalenceClass.addAll(possiblyEquivalentClass);
-                    equivalenceClass.addAll(m_individualToEquivalenceClass.get(possiblyEquivalentIndividual));
-                    for (Individual nowKnownEquivalent : possiblyEquivalentClass)
-                        m_individualToEquivalenceClass.put(nowKnownEquivalent, equivalenceClass);
-                }
-                else {
-                    Set<Set<Individual>> possiblyEquivalentToNowKnownInequivalent=m_individualToPossibleEquivalenceClass.get(possiblyEquivalentClass);
-                    if (possiblyEquivalentToNowKnownInequivalent!=null && possiblyEquivalentToNowKnownInequivalent.contains(equivalenceClass)) {
-                        possiblyEquivalentToNowKnownInequivalent.remove(equivalenceClass);
-                        if (possiblyEquivalentToNowKnownInequivalent.isEmpty())
-                            m_individualToPossibleEquivalenceClass.remove(possiblyEquivalentClass);
-                    }
-                }
-            }
-        }
-        for (Set<Individual> otherEquivalenceClass : new ArrayList<>(m_individualToPossibleEquivalenceClass.keySet())) {
-            if (otherEquivalenceClass!=equivalenceClass && m_individualToPossibleEquivalenceClass.get(otherEquivalenceClass).contains(equivalenceClass)) {
-                if (isSameIndividual(equivalenceClass.iterator().next(), otherEquivalenceClass.iterator().next())) {
-                    m_individualToPossibleEquivalenceClass.get(otherEquivalenceClass).remove(equivalenceClass);
-                    if (m_individualToPossibleEquivalenceClass.get(otherEquivalenceClass).isEmpty())
-                        m_individualToPossibleEquivalenceClass.remove(otherEquivalenceClass);
-                    for (Individual nowKnownEquivalent : otherEquivalenceClass)
-                        m_individualToEquivalenceClass.put(nowKnownEquivalent, equivalenceClass);
-                    equivalenceClass.addAll(otherEquivalenceClass);
+        boolean tested=true;
+        while (tested) {
+            tested=false;
+            for (Individual member : new ArrayList<>(equivalenceClass)) {
+                Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.remove(member);
+                if (possiblySame==null)
+                    continue;
+                tested=true;
+                for (Individual other : possiblySame) {
+                    removePossiblySame(other,member);
+                    if (!equivalenceClass.contains(other) && isSameIndividual(member,other))
+                        equivalenceClass=mergeEquivalenceClasses(member,other);
                 }
             }
         }
@@ -1411,15 +1427,14 @@ public class InstanceManager {
      * @param progressMonitor progressMonitor
      */
     public void computeSameAsEquivalenceClasses(ReasonerProgressMonitor progressMonitor) {
-        if (!m_individualToPossibleEquivalenceClass.isEmpty()) {
-            int steps=m_individualToPossibleEquivalenceClass.size();
+        if (!m_individualToPossiblySameIndividuals.isEmpty()) {
+            int steps=m_individualToPossiblySameIndividuals.size();
             if (steps>0 && progressMonitor!=null)
                 progressMonitor.reasonerTaskStarted("Precompute same individuals");
-            while (!m_individualToPossibleEquivalenceClass.isEmpty()) {
-                Set<Individual> equivalenceClass=m_individualToPossibleEquivalenceClass.keySet().iterator().next();
-                getSameAsIndividuals(equivalenceClass.iterator().next());
+            while (!m_individualToPossiblySameIndividuals.isEmpty()) {
+                getSameAsIndividuals(m_individualToPossiblySameIndividuals.keySet().iterator().next());
                 if (progressMonitor!=null)
-                    progressMonitor.reasonerTaskProgressChanged(steps-m_individualToPossibleEquivalenceClass.size(), steps);
+                    progressMonitor.reasonerTaskProgressChanged(steps-m_individualToPossiblySameIndividuals.size(), steps);
             }
             if (progressMonitor!=null)
                 progressMonitor.reasonerTaskStopped();
@@ -1484,7 +1499,7 @@ public class InstanceManager {
      * @return true if sameas computed
      */
     public boolean sameAsIndividualsComputed() {
-        return m_individualToPossibleEquivalenceClass.isEmpty();
+        return m_individualToPossiblySameIndividuals.isEmpty();
     }
     /**
      * @return true if classes initialised
