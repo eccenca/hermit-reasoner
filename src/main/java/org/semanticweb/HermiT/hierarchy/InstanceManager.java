@@ -94,7 +94,12 @@ public class InstanceManager {
     protected boolean m_readingOffFoundPossibleConceptInstance;
     protected boolean m_readingOffFoundPossiblePropertyInstance;
     protected final Map<Individual,Set<Individual>> m_individualToEquivalenceClass;
-    /** individuals that may be the same, from nondeterministic merges, not tested yet (both directions) */
+    /**
+     * for each individual whose same individuals aren't known yet, the individuals it may be the
+     * same as, including itself: at first those in the same node in the first model, then those
+     * also in the same node in the models of the tests made since; the individuals of a set share
+     * it, and it always contains whole equivalence classes
+     */
     protected Map<Individual,Set<Individual>> m_individualToPossiblySameIndividuals;
     protected final ExtensionTable.Retrieval m_binaryRetrieval0Bound;
     protected final ExtensionTable.Retrieval m_binaryRetrieval1Bound;
@@ -619,16 +624,14 @@ public class InstanceManager {
             }
             m_interruptFlag.checkInterrupt();
         }
-        for (Node node : m_individualsForNodes.keySet()) {
-            Node mergedInto=node.getMergedInto();
-            if (mergedInto!=null && !node.getMergedIntoDependencySet().isEmpty()) {
-                Individual individual1=m_individualsForNodes.get(node);
-                Individual individual2=m_individualsForNodes.get(mergedInto);
-                if (individual2!=null && m_individualToEquivalenceClass.get(individual1)!=m_individualToEquivalenceClass.get(individual2)) {
-                    addPossiblySame(individual1,individual2);
-                    addPossiblySame(individual2,individual1);
-                }
-            }
+        // any two individuals in the same node may be the same, not just each and the one it was
+        // merged into: i3 and i8 may both have been merged into i20, and be the same while i20
+        // is neither
+        Map<Node,Set<Individual>> individualsForCanonicalNodes=new HashMap<>();
+        for (Map.Entry<Node,Individual> entry : m_individualsForNodes.entrySet())
+            individualsForCanonicalNodes.computeIfAbsent(entry.getKey().getCanonicalNode(),node->new HashSet<>()).add(entry.getValue());
+        for (Set<Individual> individuals : individualsForCanonicalNodes.values()) {
+            setPossiblySame(individuals);
             m_interruptFlag.checkInterrupt();
         }
     }
@@ -646,22 +649,6 @@ public class InstanceManager {
                 m_individualToEquivalenceClass.put(individual,class1);
         }
         return class1;
-    }
-    protected void addPossiblySame(Individual individual1,Individual individual2) {
-        Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.get(individual1);
-        if (possiblySame==null) {
-            possiblySame=new HashSet<>();
-            m_individualToPossiblySameIndividuals.put(individual1,possiblySame);
-        }
-        possiblySame.add(individual2);
-    }
-    protected void removePossiblySame(Individual individual1,Individual individual2) {
-        Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.get(individual1);
-        if (possiblySame!=null) {
-            possiblySame.remove(individual2);
-            if (possiblySame.isEmpty())
-                m_individualToPossiblySameIndividuals.remove(individual1);
-        }
     }
     protected boolean readOffTypes(Individual ind, Node nodeForIndividual) {
         boolean hasBeenAdded=false;
@@ -1383,23 +1370,52 @@ public class InstanceManager {
     public Set<Individual> getSameAsIndividuals(Individual individual) {
         // test each individual that a member of the class may be the same as; an individual
         // that is, brings its class and the individuals it may be the same as
+        // test the individual against one it may be the same as: if it is, their classes merge;
+        // if not, the model of the test shows which of them can be different, as they are in
+        // different nodes there, which splits the set. So every test makes progress, and a set
+        // of n individuals takes less than 2n tests, also for n instances of an enumeration such
+        // as {red, green, blue}, whose individuals the first model merges into one node
         Set<Individual> equivalenceClass=m_individualToEquivalenceClass.get(individual);
-        boolean tested=true;
-        while (tested) {
-            tested=false;
-            for (Individual member : new ArrayList<>(equivalenceClass)) {
-                Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.remove(member);
-                if (possiblySame==null)
-                    continue;
-                tested=true;
-                for (Individual other : possiblySame) {
-                    removePossiblySame(other,member);
-                    if (!equivalenceClass.contains(other) && isSameIndividual(member,other))
-                        equivalenceClass=mergeEquivalenceClasses(member,other);
+        Set<Individual> possiblySame=m_individualToPossiblySameIndividuals.get(individual);
+        while (possiblySame!=null) {
+            Individual other=null;
+            for (Individual candidate : possiblySame)
+                if (!equivalenceClass.contains(candidate)) {
+                    other=candidate;
+                    break;
                 }
+            Map<Individual,Node> nodes=new HashMap<>();
+            for (Individual candidate : possiblySame)
+                nodes.put(candidate,null);
+            if (isSameIndividual(individual,other,nodes)) {
+                equivalenceClass=mergeEquivalenceClasses(individual,other);
+                setPossiblySame(possiblySame);
             }
+            else {
+                Map<Node,Set<Individual>> individualsForNodes=new HashMap<>();
+                for (Map.Entry<Individual,Node> entry : nodes.entrySet())
+                    individualsForNodes.computeIfAbsent(entry.getValue().getCanonicalNode(),node->new HashSet<>()).add(entry.getKey());
+                if (individualsForNodes.size()<2)
+                    throw new IllegalStateException("The model of "+individual+" != "+other+" has them in the same node.");
+                for (Set<Individual> individuals : individualsForNodes.values())
+                    setPossiblySame(individuals);
+            }
+            possiblySame=m_individualToPossiblySameIndividuals.get(individual);
+            m_interruptFlag.checkInterrupt();
         }
         return equivalenceClass;
+    }
+    /**
+     * @param individuals individuals that may be the same, whole equivalence classes
+     */
+    protected void setPossiblySame(Set<Individual> individuals) {
+        Set<Individual> equivalenceClass=m_individualToEquivalenceClass.get(individuals.iterator().next());
+        boolean known=equivalenceClass.containsAll(individuals);
+        for (Individual individual : individuals)
+            if (known)
+                m_individualToPossiblySameIndividuals.remove(individual);
+            else
+                m_individualToPossiblySameIndividuals.put(individual,individuals);
     }
     /**
      * @param individual1 individual1
@@ -1407,7 +1423,17 @@ public class InstanceManager {
      * @return true if same
      */
     public boolean isSameIndividual(Individual individual1, Individual individual2) {
-        return (!m_reasoner.getTableau().isSatisfiable(true,false,Collections.singleton(Atom.create(Inequality.INSTANCE,individual1,individual2)),null,null,null,null,new ReasoningTaskDescription(true,"is {0} same as {1}",individual1,individual2)));
+        return isSameIndividual(individual1,individual2,null);
+    }
+    /**
+     * @param individual1 individual1
+     * @param individual2 individual2
+     * @param nodesForIndividuals individuals whose nodes are put in, which are those of a model if
+     *        the result is false, until the next test
+     * @return true if same
+     */
+    protected boolean isSameIndividual(Individual individual1, Individual individual2, Map<Individual,Node> nodesForIndividuals) {
+        return (!m_reasoner.getTableau().isSatisfiable(true,false,Collections.singleton(Atom.create(Inequality.INSTANCE,individual1,individual2)),null,null,null,nodesForIndividuals,new ReasoningTaskDescription(true,"is {0} same as {1}",individual1,individual2)));
     }
     /**
      * @param progressMonitor progressMonitor
