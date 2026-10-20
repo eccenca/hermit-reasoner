@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- The consistency check with many linked individuals is about twice as fast: after every disjunction, blocking was recomputed and existentials searched for over the whole tableau. 800 pizzas from the pizza ontology took 220 seconds, now 100.
+
 - Realisation (the types of all individuals) is about 10 times faster: the search for an individual's types collected all descendants of every type found so far for every class it went through. 40,000 individuals in a tree of 1,023 classes took 4.8 minutes, now 21 seconds.
 
 - The W3C OWL 2 test cases run on JDK 24 and later, which limit the total size of XML entities below that of the test cases' file: 357 tests that didn't run, all of which pass.
