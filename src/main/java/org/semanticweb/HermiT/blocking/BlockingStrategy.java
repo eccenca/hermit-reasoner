@@ -55,6 +55,14 @@ public interface BlockingStrategy {
      */
     void computeBlocking(boolean finalChance);
     /**
+     * @param tableau tableau
+     * @return the first node whose blocking status the next call of computeBlocking() may change,
+     *         or null if it changes none; the first node of the tableau if that isn't known
+     */
+    default Node getFirstNodeWithChangedBlocking(Tableau tableau) {
+        return tableau.getFirstTableauNode();
+    }
+    /**
      * @param concept concept
      * @param node node
      * @return true if permanent
