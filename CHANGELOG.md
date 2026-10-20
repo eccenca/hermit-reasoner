@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - Realisation gave individuals types that aren't entailed, and which varied between runs: an individual merged with another in the model because of a choice (e.g. `i14` is `i21` or `i9`, from `C12 SubClassOf {i21, i9}`, `C7 SubClassOf C12` and `i14 : C7`) got the other's types as known types (`i9 : C12`, `i9 : C7`), and which of the two depended on hash order. Such types are now only possible types, which realisation checks.
 
+- `getTypes(i, true)` could give `owl:Thing` as a direct type next to the individual's real direct types, depending on hash order: the search up the class hierarchy could reach `owl:Thing` before a type below it.
+
 ### Changed
 
 - The W3C OWL 2 test cases run on JDK 24 and later, which limit the total size of XML entities below that of the test cases' file: 357 tests that didn't run, all of which pass.
