@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `getSameIndividuals` could miss individuals that are the same, depending on the order of the merges: merging two classes of same individuals updated the class of only one member (e.g. `i16` was the same as `i17` but not as `i2`, although `i17` is `i2`).
 
+- Realisation could miss types of an individual, also asserted ones, depending on hash order: the individuals that aren't instances of a class were passed on to its parents as possible instances in one set shared by the parents, and checking the first parent emptied it for the others (e.g. `i6 : C8` was lost when `i6` could be a `C3` in the first model and `C3`'s parent `C2` or `C7` was checked before `C8`).
+
 ### Changed
 
 - Realisation (the types of all individuals) is about 10 times faster: the search for an individual's types collected all descendants of every type found so far for every class it went through. 40,000 individuals in a tree of 1,023 classes took 4.8 minutes, now 21 seconds.
