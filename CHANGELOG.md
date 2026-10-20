@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `getTypes(i, true)` could give `owl:Thing` as a direct type next to the individual's real direct types, depending on hash order: the search up the class hierarchy could reach `owl:Thing` before a type below it.
 
+- `getSameIndividuals` could miss individuals that are the same, depending on the order of the merges: merging two classes of same individuals updated the class of only one member (e.g. `i16` was the same as `i17` but not as `i2`, although `i17` is `i2`).
+
 ### Changed
 
 - Realisation (the types of all individuals) is about 10 times faster: the search for an individual's types collected all descendants of every type found so far for every class it went through. 40,000 individuals in a tree of 1,023 classes took 4.8 minutes, now 21 seconds.
