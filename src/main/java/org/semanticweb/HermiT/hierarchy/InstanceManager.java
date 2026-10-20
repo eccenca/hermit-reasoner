@@ -979,24 +979,20 @@ public class InstanceManager {
         Set<HierarchyNode<AtomicConcept>> result=new HashSet<>();
         assert !direct || m_usesClassifiedConceptHierarchy;
         Queue<HierarchyNode<AtomicConcept>> toProcess=new LinkedList<>();
+        // the nodes in toProcess, and the nodes that are a type found or above one: checking
+        // these with the list and with isDescendantElement, which collects all descendants of a
+        // node, took most of the time of realisation, for every individual
+        Set<HierarchyNode<AtomicConcept>> queued=new HashSet<>();
+        Set<HierarchyNode<AtomicConcept>> aboveResult=new HashSet<>();
         Set<HierarchyNode<AtomicConcept>> visited=new HashSet<>();
         toProcess.add(m_currentConceptHierarchy.m_bottomNode);
+        queued.add(m_currentConceptHierarchy.m_bottomNode);
         while (!toProcess.isEmpty()) {
             HierarchyNode<AtomicConcept> current=toProcess.remove();
-            boolean ancestor=true;
-            while (ancestor && current!=null) {
-                ancestor=false;
-                for (HierarchyNode<AtomicConcept> node : result) {
-                    if (current.isDescendantElement(node.m_representative)) {
-                        ancestor=true;
-                        visited.add(current);
-                        if (!toProcess.isEmpty()) 
-                            current=toProcess.remove();
-                        else 
-                            current=null;
-                        break;
-                    }
-                }
+            queued.remove(current);
+            if (aboveResult.contains(current)) {
+                visited.add(current);
+                current=null;
             }
             if (current!=null) {
                 Set<HierarchyNode<AtomicConcept>> parents=current.getParentNodes();
@@ -1019,15 +1015,19 @@ public class InstanceManager {
                     }
                 }
                 if (atomicConceptElement!=null && atomicConceptElement.isKnown(individual)) {
+                    Set<HierarchyNode<AtomicConcept>> ancestors=current.getAncestorNodes();
                     if (direct)
                         result.add(current);
                     else
-                        result.addAll(current.getAncestorNodes());
+                        result.addAll(ancestors);
+                    aboveResult.addAll(ancestors);
                 }
                 else {
                     for (HierarchyNode<AtomicConcept> parent : parents)
-                        if (!toProcess.contains(parent) && !visited.contains(parent))
+                        if (!queued.contains(parent) && !visited.contains(parent)) {
                             toProcess.add(parent);
+                            queued.add(parent);
+                        }
                 }
             }
         }
