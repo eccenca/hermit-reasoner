@@ -941,7 +941,9 @@ public class InstanceManager {
                             AtomicConcept parentRepresentative=parent.getRepresentative();
                             AtomicConceptElement parentElement=m_conceptToElement.get(parentRepresentative);
                             if (parentElement==null) {
-                                parentElement=new AtomicConceptElement(null, nonInstances);
+                                // a set of its own: the parents' possible instances are checked
+                                // and cleared one by one, so a shared set lost them for the rest
+                                parentElement=new AtomicConceptElement(null, new HashSet<>(nonInstances));
                                 m_conceptToElement.put(parentRepresentative, parentElement);
                             }
                             else if (parentRepresentative.equals(m_topConcept))
