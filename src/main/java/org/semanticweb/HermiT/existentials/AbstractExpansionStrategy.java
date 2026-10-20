@@ -57,6 +57,16 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
 
     protected final BlockingStrategy m_blockingStrategy;
     protected final boolean m_expandNodeAtATime;
+    /**
+     * The first node that may have existentials to expand: those before it have no unprocessed
+     * existentials, or are blocked or inactive. Null if no node may have any. Searching from the
+     * first node of the tableau every time took most of the time with many individuals: after
+     * every disjunction, the search went through all nodes, with 400 linked individuals 1.8
+     * billion times, to find 100,000 with existentials to expand.
+     */
+    protected Node m_firstNodeToExpand;
+    /** true if the next search has to start from the first node, e.g. after backtracking */
+    protected boolean m_expandFromFirstNode=true;
     protected final List<ExistentialConcept> m_processedExistentials;
     protected final List<Node> m_auxiliaryNodes1;
     protected final List<Node> m_auxiliaryNodes2;
@@ -101,6 +111,8 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public void clear() {
         m_blockingStrategy.clear();
+        m_firstNodeToExpand=null;
+        m_expandFromFirstNode=true;
         m_processedExistentials.clear();
         m_ternaryExtensionTableSearch01Bound.clear();
         m_ternaryExtensionTableSearch02Bound.clear();
@@ -108,9 +120,14 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public boolean expandExistentials(boolean finalChance) {
         TableauMonitor monitor=m_tableau.getTableauMonitor();
+        // a node can become unblocked only where the blocking status changes
+        Node firstNodeWithChangedBlocking=m_blockingStrategy.getFirstNodeWithChangedBlocking(m_tableau);
         m_blockingStrategy.computeBlocking(finalChance);
+        updateFirstNodeToExpand(firstNodeWithChangedBlocking);
         boolean extensionsChanged=false;
-        Node node=m_tableau.getFirstTableauNode();
+        Node node=m_expandFromFirstNode ? m_tableau.getFirstTableauNode() : m_firstNodeToExpand;
+        m_expandFromFirstNode=false;
+        m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
             if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials()) {
                 // The node's set of unprocessed existentials may be changed during operation, so make a local copy to loop over.
@@ -159,11 +176,22 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
             node=node.getNextTableauNode();
             m_interruptFlag.checkInterrupt();
         }
+        // the search may have stopped early: the nodes from here on weren't checked
+        updateFirstNodeToExpand(node);
         return extensionsChanged;
+    }
+    /**
+     * @param node a node that may have existentials to expand, or null
+     */
+    protected void updateFirstNodeToExpand(Node node) {
+        if (!m_expandFromFirstNode && node!=null && (m_firstNodeToExpand==null || node.getNodeID()<m_firstNodeToExpand.getNodeID()))
+            m_firstNodeToExpand=node;
     }
     @Override
     public void assertionAdded(Concept concept,Node node,boolean isCore) {
         m_blockingStrategy.assertionAdded(concept,node,isCore);
+        if (concept instanceof ExistentialConcept)
+            updateFirstNodeToExpand(node);
     }
     @Override
     public void assertionCoreSet(Concept concept,Node node) {
@@ -200,14 +228,19 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public void nodesMerged(Node mergeFrom,Node mergeInto) {
         m_blockingStrategy.nodesMerged(mergeFrom,mergeInto);
+        updateFirstNodeToExpand(mergeFrom);
+        updateFirstNodeToExpand(mergeInto);
     }
     @Override
     public void nodesUnmerged(Node mergeFrom,Node mergeInto) {
         m_blockingStrategy.nodesUnmerged(mergeFrom,mergeInto);
+        updateFirstNodeToExpand(mergeFrom);
+        updateFirstNodeToExpand(mergeInto);
     }
     @Override
     public void nodeStatusChanged(Node node) {
         m_blockingStrategy.nodeStatusChanged(node);
+        updateFirstNodeToExpand(node);
     }
     @Override
     public void nodeInitialized(Node node) {
@@ -216,12 +249,18 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public void nodeDestroyed(Node node) {
         m_blockingStrategy.nodeDestroyed(node);
+        // nodes are destroyed in the reverse order of their creation, so those after it are gone
+        if (m_firstNodeToExpand==node)
+            m_firstNodeToExpand=null;
     }
     @Override
     public void branchingPointPushed() {
     }
     @Override
     public void backtrack() {
+        // backtracking can restore unprocessed existentials anywhere
+        m_expandFromFirstNode=true;
+        m_firstNodeToExpand=null;
     }
     @Override
     public void modelFound() {

@@ -99,6 +99,7 @@ public class IndividualReuseStrategy extends AbstractExpansionStrategy implement
     }
     @Override
     public void backtrack() {
+        super.backtrack();
         int requiredFirstFreeTupleIndex=m_indicesByBranchingPoint[m_tableau.getCurrentBranchingPoint().getLevel()];
         for (int index=m_reuseBacktrackingTable.getFirstFreeTupleIndex()-1;index>=requiredFirstFreeTupleIndex;--index) {
             AtomicConcept reuseConcept=(AtomicConcept)m_reuseBacktrackingTable.getTupleObject(index,0);

@@ -18,7 +18,9 @@
 package org.semanticweb.HermiT.blocking;
 
 import java.io.Serializable;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.semanticweb.HermiT.model.AtomicRole;
 import org.semanticweb.HermiT.model.Concept;
@@ -39,6 +41,8 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     protected Tableau m_tableau;
     protected boolean m_useBlockingSignatureCache;
     protected Node m_firstChangedNode;
+    /** for each node with children in the tableau, its first child */
+    protected final Map<Node,Node> m_firstChildNodes=new IdentityHashMap<>();
 
     /**
      * @param directBlockingChecker directBlockingChecker
@@ -69,6 +73,7 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     @Override
     public void clear() {
         m_currentBlockersCache.clear();
+        m_firstChildNodes.clear();
         m_firstChangedNode=null;
         m_directBlockingChecker.clear();
     }
@@ -113,6 +118,10 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
         }
     }
     @Override
+    public Node getFirstNodeWithChangedBlocking(Tableau tableau) {
+        return m_firstChangedNode;
+    }
+    @Override
     public boolean isPermanentAssertion(Concept concept,Node node) {
         return true;
     }
@@ -122,14 +131,14 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     }
     @Override
     public void assertionAdded(Concept concept,Node node,boolean isCore) {
-        updateNodeChange(m_directBlockingChecker.assertionAdded(concept,node,isCore));
+        updateLabelChange(m_directBlockingChecker.assertionAdded(concept,node,isCore));
     }
     @Override
     public void assertionCoreSet(Concept concept,Node node) {
     }
     @Override
     public void assertionRemoved(Concept concept,Node node,boolean isCore) {
-        updateNodeChange(m_directBlockingChecker.assertionRemoved(concept,node,isCore));
+        updateLabelChange(m_directBlockingChecker.assertionRemoved(concept,node,isCore));
     }
     @Override
     public void assertionAdded(DataRange range,Node node,boolean isCore) {
@@ -165,6 +174,22 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     public void nodeStatusChanged(Node node) {
         updateNodeChange(node);
     }
+    /**
+     * A change of the label of a node that can neither be blocked nor block, e.g. a named node,
+     * matters only to its children, whose blocking signature can contain the parent's label. The
+     * blocking status is recomputed from the first changed node to the last one, so starting it
+     * at such a node, which come first, recomputed it for the whole tableau after almost every
+     * change to an individual: with 400 linked individuals, the consistency check went through
+     * 1.3 billion nodes.
+     *
+     * @param node node whose label changed, or null
+     */
+    protected final void updateLabelChange(Node node) {
+        if (node!=null && !m_directBlockingChecker.canBeBlocked(node) && !m_directBlockingChecker.canBeBlocker(node))
+            updateNodeChange(m_firstChildNodes.get(node));
+        else
+            updateNodeChange(node);
+    }
     protected final void updateNodeChange(Node node) {
         if (node!=null && (m_firstChangedNode==null || node.getNodeID()<m_firstChangedNode.getNodeID()))
             m_firstChangedNode=node;
@@ -172,9 +197,17 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     @Override
     public void nodeInitialized(Node node) {
         m_directBlockingChecker.nodeInitialized(node);
+        Node parent=node.getParent();
+        if (parent!=null)
+            m_firstChildNodes.putIfAbsent(parent,node);
     }
     @Override
     public void nodeDestroyed(Node node) {
+        // nodes are destroyed in the reverse order of their creation, so the first child goes last
+        m_firstChildNodes.remove(node);
+        Node parent=node.getParent();
+        if (parent!=null && m_firstChildNodes.get(parent)==node)
+            m_firstChildNodes.remove(parent);
         m_currentBlockersCache.removeNode(node);
         m_directBlockingChecker.nodeDestroyed(node);
         if (m_firstChangedNode!=null && m_firstChangedNode.getNodeID()>=node.getNodeID())
