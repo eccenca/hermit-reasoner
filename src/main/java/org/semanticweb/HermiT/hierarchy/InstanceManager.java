@@ -1035,6 +1035,16 @@ public class InstanceManager {
                 }
             }
         }
+        if (direct && result.size()>1) {
+            // the search skips a node only if a type found before is below it; on another path,
+            // it can reach a node (e.g. owl:Thing) before a type below it, so keep only the lowest
+            Set<HierarchyNode<AtomicConcept>> lowest=new HashSet<>(result);
+            for (HierarchyNode<AtomicConcept> node : result)
+                for (HierarchyNode<AtomicConcept> ancestor : node.getAncestorNodes())
+                    if (ancestor!=node)
+                        lowest.remove(ancestor);
+            return lowest;
+        }
         return result;
     }
     /**
