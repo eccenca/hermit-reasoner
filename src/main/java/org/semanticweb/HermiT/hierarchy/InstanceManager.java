@@ -646,7 +646,11 @@ public class InstanceManager {
                         m_conceptToElement.put(representative, element);
                     }
                     hasBeenAdded=true;
-                    if (m_binaryRetrieval1Bound.getDependencySet().isEmpty())
+                    // the type is known only if neither it nor the merges that made the
+                    // canonical node the individual's depend on a choice: otherwise it may only
+                    // hold in this model, e.g. if the individual was merged with one of several
+                    // others it could be
+                    if (nodeForIndividual.addCanonicalNodeDependencySet(m_binaryRetrieval1Bound.getDependencySet()).isEmpty())
                         addKnownConceptInstance(node, element, ind);
                     else {
                         addPossibleConceptInstance(node, element, ind);
