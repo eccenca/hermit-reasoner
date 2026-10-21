@@ -28,6 +28,11 @@ public class Equality implements DLPredicate,Serializable {
     private static final long serialVersionUID=8308051741088513244L;
     /**Instance.*/
     public static final Equality INSTANCE=new Equality();
+    /** the same in every run, unlike the identity's: see {@link AtomicConcept#hashCode()} */
+    @Override
+    public int hashCode() {
+        return getClass().getName().hashCode();
+    }
     
     protected Equality () {
     }
