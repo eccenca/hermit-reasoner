@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- The consistency check with many linked individuals is about twice as fast: after every disjunction, blocking was recomputed and existentials searched for over the whole tableau. 800 pizzas from the pizza ontology took 220 seconds, now 100.
+- The consistency check with many linked individuals is faster: after every disjunction, blocking was recomputed and existentials were searched for over the whole tableau. Now only the changed nodes and those depending on them are updated, and only nodes with existentials searched. 400 pizzas from the pizza ontology took 60 seconds (median of 6 runs; between 40 seconds and 16 minutes), now 32 (between 13 and 43). The time varies a lot between runs because the order of the search depends on hash codes.
 
 - Realisation (the types of all individuals) is about 10 times faster: the search for an individual's types collected all descendants of every type found so far for every class it went through. 40,000 individuals in a tree of 1,023 classes took 4.8 minutes, now 21 seconds.
 
