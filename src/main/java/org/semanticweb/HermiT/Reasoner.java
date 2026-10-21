@@ -144,7 +144,7 @@ import org.semanticweb.owlapi.util.Version;
  * Answers queries about the logical implications of a particular knowledge base. A Reasoner is associated with a single knowledge base, which is "loaded" when the reasoner is constructed. By default a full classification of all atomic terms in the knowledge base is also performed at this time (which can take quite a while for large or complex ontologies), but this behavior can be disabled as a part of the Reasoner configuration. Internal details of the loading and reasoning algorithms can be configured in the Reasoner constructor and do not change over the lifetime of the Reasoner object---internal data structures and caches are optimized for a particular configuration. By default, HermiT will use the set of options which provide optimal performance.
  */
 public class Reasoner implements OWLReasoner {
-    private static final Version version=new Version(1, 4, 1, 513);
+    private static final Version version=readVersion();
     private static final IRI PSEUDO_NOMINAL = IRI.create("internal:pseudo-nominal");
     protected final OntologyChangeListener m_ontologyChangeListener;
     protected final Configuration m_configuration;
@@ -301,6 +301,26 @@ public class Reasoner implements OWLReasoner {
     @Override
     public Version getReasonerVersion() {
         return version;
+    }
+    /**
+     * @return the version of the project, from a resource that Maven fills in; it used to be
+     *         hard-coded as 1.4.1.513, also in later releases. A suffix such as -SNAPSHOT is left
+     *         out, as Version only has numbers. 0.0.0.0 if the resource is missing.
+     */
+    protected static Version readVersion() {
+        try (java.io.InputStream input=Reasoner.class.getResourceAsStream("version.properties")) {
+            if (input!=null) {
+                java.util.Properties properties=new java.util.Properties();
+                properties.load(input);
+                java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?").matcher(properties.getProperty("version",""));
+                if (matcher.lookingAt())
+                    return new Version(Integer.parseInt(matcher.group(1)),Integer.parseInt(matcher.group(2)),Integer.parseInt(matcher.group(3)),matcher.group(4)==null ? 0 : Integer.parseInt(matcher.group(4)));
+            }
+        }
+        catch (java.io.IOException e) {
+            // fall through
+        }
+        return new Version(0,0,0,0);
     }
     @Override
     public OWLOntology getRootOntology() {
