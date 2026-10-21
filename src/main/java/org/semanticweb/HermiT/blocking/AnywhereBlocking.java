@@ -18,9 +18,13 @@
 package org.semanticweb.HermiT.blocking;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 import org.semanticweb.HermiT.model.AtomicRole;
 import org.semanticweb.HermiT.model.Concept;
@@ -31,18 +35,37 @@ import org.semanticweb.HermiT.model.Variable;
 import org.semanticweb.HermiT.tableau.DLClauseEvaluator;
 import org.semanticweb.HermiT.tableau.Node;
 import org.semanticweb.HermiT.tableau.Tableau;
-/**Anywhere blocking strategy.*/
+/**
+ * Anywhere blocking strategy.
+ *
+ * A node that can be blocked is blocked indirectly if its parent is blocked, and otherwise
+ * directly by the first node in the tableau with the same blocking signature whose parent isn't
+ * blocked, if that isn't the node itself. The nodes of a signature whose parent isn't blocked form
+ * a group, whose first node blocks the others.
+ *
+ * The blocking status used to be recomputed for every node from the first changed one to the last
+ * one, after every iteration of the tableau, which processes one disjunction: with many
+ * individuals, this went through the tableau thousands of times. Now only the changed nodes are
+ * updated, in the order of the tableau, together with the nodes whose status depends on theirs:
+ * the next first node of a group they leave, the first node of a group they become the first of,
+ * and the children of a node whose status changes. These all come later in the tableau, so the
+ * nodes before the one being updated are final.
+ */
 public class AnywhereBlocking implements BlockingStrategy,Serializable {
     private static final long serialVersionUID=-2959900333817197464L;
+    /** if set, every computation of blocking is checked against one from scratch */
+    protected static final boolean VERIFY=Boolean.getBoolean("org.semanticweb.HermiT.verifyBlocking");
 
     protected final DirectBlockingChecker m_directBlockingChecker;
-    protected final BlockersCache m_currentBlockersCache;
     protected final BlockingSignatureCache m_blockingSignatureCache;
     protected Tableau m_tableau;
     protected boolean m_useBlockingSignatureCache;
-    protected Node m_firstChangedNode;
-    /** for each node with children in the tableau, its first child */
-    protected final Map<Node,Node> m_firstChildNodes=new IdentityHashMap<>();
+    /** the nodes whose blocking status has to be updated, in the order of the tableau */
+    protected final TreeSet<Node> m_nodesToUpdate=new TreeSet<>(NodeOrder.INSTANCE);
+    /** the groups of nodes with the same blocking signature, by its hash code */
+    protected final Map<Integer,List<SignatureGroup>> m_groupsByHashCode=new HashMap<>();
+    /** the children of each node in the tableau, in the order of their creation */
+    protected final Map<Node,List<Node>> m_children=new IdentityHashMap<>();
 
     /**
      * @param directBlockingChecker directBlockingChecker
@@ -50,7 +73,6 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
      */
     public AnywhereBlocking(DirectBlockingChecker directBlockingChecker,BlockingSignatureCache blockingSignatureCache) {
         m_directBlockingChecker=directBlockingChecker;
-        m_currentBlockersCache=new BlockersCache(m_directBlockingChecker);
         m_blockingSignatureCache=blockingSignatureCache;
     }
     @Override
@@ -72,54 +94,134 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     }
     @Override
     public void clear() {
-        m_currentBlockersCache.clear();
-        m_firstChildNodes.clear();
-        m_firstChangedNode=null;
+        m_nodesToUpdate.clear();
+        m_groupsByHashCode.clear();
+        m_children.clear();
         m_directBlockingChecker.clear();
     }
     @Override
     public void computeBlocking(boolean finalChance) {
-        if (m_firstChangedNode!=null) {
-            Node node=m_firstChangedNode;
-            while (node!=null) {
-                m_currentBlockersCache.removeNode(node);
-                node=node.getNextTableauNode();
-            }
-            node=m_firstChangedNode;
+        if (!m_nodesToUpdate.isEmpty()) {
+            // the signatures of the nodes may have changed, so take them out of their groups first,
+            // while the groups' other nodes still have the signature they were grouped by
+            for (Node node : new ArrayList<>(m_nodesToUpdate))
+                removeFromGroup(node);
             boolean checkBlockingSignatureCache=(m_useBlockingSignatureCache && m_blockingSignatureCache!=null && !m_blockingSignatureCache.isEmpty());
-            while (node!=null) {
-                if (node.isActive() && (m_directBlockingChecker.canBeBlocked(node) || m_directBlockingChecker.canBeBlocker(node))) {
-                    if (m_directBlockingChecker.hasBlockingInfoChanged(node) || !node.isDirectlyBlocked() || node.getBlocker().getNodeID()>=m_firstChangedNode.getNodeID()) {
-                        Node parent=node.getParent();
-                        if (parent==null)
-                            node.setBlocked(null,false);
-                        else if (parent.isBlocked())
-                            node.setBlocked(parent,false);
-                        else if (checkBlockingSignatureCache) {
-                            if (m_blockingSignatureCache.containsSignature(node))
-                                node.setBlocked(Node.SIGNATURE_CACHE_BLOCKER,true);
-                            else {
-                                Node blocker=m_currentBlockersCache.getBlocker(node);
-                                node.setBlocked(blocker,blocker!=null);
-                            }
-                        }
-                        else {
-                            Node blocker=m_currentBlockersCache.getBlocker(node);
-                            node.setBlocked(blocker,blocker!=null);
-                        }
-                        if (!node.isBlocked() && m_directBlockingChecker.canBeBlocker(node))
-                            m_currentBlockersCache.addNode(node);
-                    }
-                    m_directBlockingChecker.clearBlockingInfoChanged(node);
-                }
-                node=node.getNextTableauNode();
+            while (!m_nodesToUpdate.isEmpty())
+                updateBlocking(m_nodesToUpdate.pollFirst(),checkBlockingSignatureCache);
+            if (VERIFY)
+                verifyBlocking(checkBlockingSignatureCache);
+        }
+    }
+    protected void updateBlocking(Node node,boolean checkBlockingSignatureCache) {
+        removeFromGroup(node);
+        if (node.isActive() && isBlockable(node)) {
+            boolean wasBlocked=node.isBlocked();
+            Node parent=node.getParent();
+            if (parent==null)
+                node.setBlocked(null,false);
+            else if (parent.isBlocked())
+                node.setBlocked(parent,false);
+            else if (checkBlockingSignatureCache && m_blockingSignatureCache.containsSignature(node))
+                node.setBlocked(Node.SIGNATURE_CACHE_BLOCKER,true);
+            else
+                addToGroup(node);
+            if (node.isBlocked()!=wasBlocked)
+                updateChildren(node);
+            m_directBlockingChecker.clearBlockingInfoChanged(node);
+        }
+    }
+    protected void addToGroup(Node node) {
+        int hashCode=m_directBlockingChecker.blockingHashCode(node);
+        List<SignatureGroup> groups=m_groupsByHashCode.computeIfAbsent(hashCode,key->new ArrayList<>(1));
+        SignatureGroup group=null;
+        for (SignatureGroup candidate : groups)
+            if (m_directBlockingChecker.hasSameBlockingSignature(candidate.m_nodes.first(),node)) {
+                group=candidate;
+                break;
             }
-            m_firstChangedNode=null;
+        if (group==null) {
+            group=new SignatureGroup(hashCode);
+            groups.add(group);
+        }
+        Node previousFirst=group.m_nodes.isEmpty() ? null : group.m_nodes.first();
+        group.m_nodes.add(node);
+        node.setBlockingCargo(group);
+        if (previousFirst==null)
+            node.setBlocked(null,false);
+        else if (node.getNodeID()<previousFirst.getNodeID()) {
+            // the node now blocks the group's other nodes
+            node.setBlocked(null,false);
+            boolean previousFirstWasBlocked=previousFirst.isBlocked();
+            for (Node other : group.m_nodes)
+                if (other!=node)
+                    other.setBlocked(node,true);
+            if (!previousFirstWasBlocked)
+                updateChildren(previousFirst);
+        }
+        else
+            node.setBlocked(previousFirst,true);
+    }
+    protected void removeFromGroup(Node node) {
+        SignatureGroup group=(SignatureGroup)node.getBlockingCargo();
+        if (group!=null) {
+            node.setBlockingCargo(null);
+            boolean wasFirst=(group.m_nodes.first()==node);
+            group.m_nodes.remove(node);
+            if (group.m_nodes.isEmpty()) {
+                List<SignatureGroup> groups=m_groupsByHashCode.get(group.m_hashCode);
+                groups.remove(group);
+                if (groups.isEmpty())
+                    m_groupsByHashCode.remove(group.m_hashCode);
+            }
+            else if (wasFirst) {
+                // the group's next node becomes the blocker of the others
+                m_nodesToUpdate.add(group.m_nodes.first());
+            }
+        }
+    }
+    protected void updateChildren(Node node) {
+        List<Node> children=m_children.get(node);
+        if (children!=null)
+            m_nodesToUpdate.addAll(children);
+    }
+    /**
+     * Checks the blocking status of every node against the one computed from scratch.
+     *
+     * @param checkBlockingSignatureCache whether the signature cache is used
+     */
+    protected void verifyBlocking(boolean checkBlockingSignatureCache) {
+        Map<Integer,List<Node>> blockers=new HashMap<>();
+        for (Node node=m_tableau.getFirstTableauNode();node!=null;node=node.getNextTableauNode()) {
+            if (node.isActive() && isBlockable(node)) {
+                Node parent=node.getParent();
+                Node blocker=null;
+                boolean directly=false;
+                if (parent!=null && parent.isBlocked())
+                    blocker=parent;
+                else if (parent!=null && checkBlockingSignatureCache && m_blockingSignatureCache.containsSignature(node)) {
+                    blocker=Node.SIGNATURE_CACHE_BLOCKER;
+                    directly=true;
+                }
+                else if (parent!=null) {
+                    List<Node> candidates=blockers.computeIfAbsent(m_directBlockingChecker.blockingHashCode(node),key->new ArrayList<>(1));
+                    for (Node candidate : candidates)
+                        if (m_directBlockingChecker.hasSameBlockingSignature(candidate,node)) {
+                            blocker=candidate;
+                            directly=true;
+                            break;
+                        }
+                    if (blocker==null)
+                        candidates.add(node);
+                }
+                if (node.getBlocker()!=blocker || (blocker!=null && node.isDirectlyBlocked()!=directly))
+                    throw new IllegalStateException("Node "+node.getNodeID()+" should be "+(blocker==null ? "unblocked" : (directly ? "directly" : "indirectly")+" blocked by "+(blocker==Node.SIGNATURE_CACHE_BLOCKER ? "the signature cache" : blocker.getNodeID()))+", but is "+(node.getBlocker()==null ? "unblocked" : "blocked by "+(node.getBlocker()==Node.SIGNATURE_CACHE_BLOCKER ? "the signature cache" : node.getBlocker().getNodeID())));
+            }
         }
     }
     @Override
     public Node getFirstNodeWithChangedBlocking(Tableau tableau) {
-        return m_firstChangedNode;
+        return m_nodesToUpdate.isEmpty() ? null : m_nodesToUpdate.first();
     }
     @Override
     public boolean isPermanentAssertion(Concept concept,Node node) {
@@ -131,14 +233,14 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     }
     @Override
     public void assertionAdded(Concept concept,Node node,boolean isCore) {
-        updateLabelChange(m_directBlockingChecker.assertionAdded(concept,node,isCore));
+        labelChanged(m_directBlockingChecker.assertionAdded(concept,node,isCore));
     }
     @Override
     public void assertionCoreSet(Concept concept,Node node) {
     }
     @Override
     public void assertionRemoved(Concept concept,Node node,boolean isCore) {
-        updateLabelChange(m_directBlockingChecker.assertionRemoved(concept,node,isCore));
+        labelChanged(m_directBlockingChecker.assertionRemoved(concept,node,isCore));
     }
     @Override
     public void assertionAdded(DataRange range,Node node,boolean isCore) {
@@ -153,71 +255,88 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
     }
     @Override
     public void assertionAdded(AtomicRole atomicRole,Node nodeFrom,Node nodeTo,boolean isCore) {
-        updateNodeChange(m_directBlockingChecker.assertionAdded(atomicRole,nodeFrom,nodeTo,isCore));
+        nodeChanged(m_directBlockingChecker.assertionAdded(atomicRole,nodeFrom,nodeTo,isCore));
     }
     @Override
     public void nodesMerged(Node mergeFrom,Node mergeInto) {
-        updateNodeChange(m_directBlockingChecker.nodesMerged(mergeFrom,mergeInto));
+        nodeChanged(m_directBlockingChecker.nodesMerged(mergeFrom,mergeInto));
     }
     @Override
     public void nodesUnmerged(Node mergeFrom,Node mergeInto) {
-        updateNodeChange(m_directBlockingChecker.nodesUnmerged(mergeFrom,mergeInto));
+        nodeChanged(m_directBlockingChecker.nodesUnmerged(mergeFrom,mergeInto));
     }
     @Override
     public void assertionCoreSet(AtomicRole atomicRole,Node nodeFrom,Node nodeTo) {
     }
     @Override
     public void assertionRemoved(AtomicRole atomicRole,Node nodeFrom,Node nodeTo,boolean isCore) {
-        updateNodeChange(m_directBlockingChecker.assertionRemoved(atomicRole,nodeFrom,nodeTo,isCore));
+        nodeChanged(m_directBlockingChecker.assertionRemoved(atomicRole,nodeFrom,nodeTo,isCore));
     }
     @Override
     public void nodeStatusChanged(Node node) {
-        updateNodeChange(node);
+        if (isBlockable(node))
+            m_nodesToUpdate.add(node);
+        updateChildren(node);
     }
     /**
-     * A change of the label of a node that can neither be blocked nor block, e.g. a named node,
-     * matters only to its children, whose blocking signature can contain the parent's label. The
-     * blocking status is recomputed from the first changed node to the last one, so starting it
-     * at such a node, which come first, recomputed it for the whole tableau after almost every
-     * change to an individual: with 400 linked individuals, the consistency check went through
-     * 1.3 billion nodes.
-     *
      * @param node node whose label changed, or null
      */
-    protected final void updateLabelChange(Node node) {
-        if (node!=null && !m_directBlockingChecker.canBeBlocked(node) && !m_directBlockingChecker.canBeBlocker(node))
-            updateNodeChange(m_firstChildNodes.get(node));
-        else
-            updateNodeChange(node);
+    protected final void labelChanged(Node node) {
+        if (node!=null) {
+            if (isBlockable(node))
+                m_nodesToUpdate.add(node);
+            // the children's blocking signature can contain the parent's label
+            updateChildren(node);
+        }
     }
-    protected final void updateNodeChange(Node node) {
-        if (node!=null && (m_firstChangedNode==null || node.getNodeID()<m_firstChangedNode.getNodeID()))
-            m_firstChangedNode=node;
+    /**
+     * @param node node whose blocking signature may have changed, or null
+     */
+    protected final void nodeChanged(Node node) {
+        if (node!=null) {
+            if (isBlockable(node))
+                m_nodesToUpdate.add(node);
+            else
+                updateChildren(node);
+        }
+    }
+    protected boolean isBlockable(Node node) {
+        return m_directBlockingChecker.canBeBlocked(node) || m_directBlockingChecker.canBeBlocker(node);
     }
     @Override
     public void nodeInitialized(Node node) {
         m_directBlockingChecker.nodeInitialized(node);
+        node.setBlockingCargo(null);
         Node parent=node.getParent();
         if (parent!=null)
-            m_firstChildNodes.putIfAbsent(parent,node);
+            m_children.computeIfAbsent(parent,key->new ArrayList<>(2)).add(node);
     }
     @Override
     public void nodeDestroyed(Node node) {
-        // nodes are destroyed in the reverse order of their creation, so the first child goes last
-        m_firstChildNodes.remove(node);
+        // nodes are destroyed in the reverse order of their creation, so a node is the last of its
+        // parent's children, and the last of its group
+        m_nodesToUpdate.remove(node);
+        removeFromGroup(node);
+        m_children.remove(node);
         Node parent=node.getParent();
-        if (parent!=null && m_firstChildNodes.get(parent)==node)
-            m_firstChildNodes.remove(parent);
-        m_currentBlockersCache.removeNode(node);
+        if (parent!=null) {
+            List<Node> siblings=m_children.get(parent);
+            if (siblings!=null) {
+                if (!siblings.isEmpty() && siblings.get(siblings.size()-1)==node)
+                    siblings.remove(siblings.size()-1);
+                else
+                    siblings.remove(node);
+                if (siblings.isEmpty())
+                    m_children.remove(parent);
+            }
+        }
         m_directBlockingChecker.nodeDestroyed(node);
-        if (m_firstChangedNode!=null && m_firstChangedNode.getNodeID()>=node.getNodeID())
-            m_firstChangedNode=null;
     }
     @Override
     public void modelFound() {
         if (m_useBlockingSignatureCache && m_blockingSignatureCache!=null) {
             // Since we've found a model, we know what is blocked and what is not, so we don't need to update the blocking status.
-            assert m_firstChangedNode==null;
+            assert m_nodesToUpdate.isEmpty();
             Node node=m_tableau.getFirstTableauNode();
             while (node!=null) {
                 if (node.isActive() && !node.isBlocked() && m_directBlockingChecker.canBeBlocker(node))
@@ -236,131 +355,27 @@ public class AnywhereBlocking implements BlockingStrategy,Serializable {
             coreVariables[i]=true;
         }
     }
-}
-class BlockersCache implements Serializable {
-    private static final long serialVersionUID=-7692825443489644667L;
 
-    protected final DirectBlockingChecker m_directBlockingChecker;
-    protected CacheEntry[] m_buckets;
-    protected int m_numberOfElements;
-    protected int m_threshold;
-    protected CacheEntry m_emptyEntries;
+    /** orders nodes as in the tableau */
+    protected static class NodeOrder implements Comparator<Node>,Serializable {
+        private static final long serialVersionUID=1L;
+        protected static final NodeOrder INSTANCE=new NodeOrder();
 
-    public BlockersCache(DirectBlockingChecker directBlockingChecker) {
-        m_directBlockingChecker=directBlockingChecker;
-        clear();
-    }
-    public boolean isEmpty() {
-        return m_numberOfElements==0;
-    }
-    public void clear() {
-        m_buckets=new CacheEntry[1024];
-        m_threshold=(int)(m_buckets.length*0.75);
-        m_numberOfElements=0;
-        m_emptyEntries=null;
-    }
-    public void removeNode(Node node) {
-        // Check addNode() for an explanation of why we associate the entry with the node.
-        BlockersCache.CacheEntry removeEntry=(BlockersCache.CacheEntry)node.getBlockingCargo();
-        if (removeEntry!=null) {
-            int bucketIndex=getIndexFor(removeEntry.m_hashCode,m_buckets.length);
-            CacheEntry lastEntry=null;
-            CacheEntry entry=m_buckets[bucketIndex];
-            while (entry!=null) {
-                if (entry==removeEntry) {
-                    if (lastEntry==null)
-                        m_buckets[bucketIndex]=entry.m_nextEntry;
-                    else
-                        lastEntry.m_nextEntry=entry.m_nextEntry;
-                    entry.m_nextEntry=m_emptyEntries;
-                    entry.m_node=null;
-                    entry.m_hashCode=0;
-                    m_emptyEntries=entry;
-                    m_numberOfElements--;
-                    node.setBlockingCargo(null);
-                    return;
-                }
-                lastEntry=entry;
-                entry=entry.m_nextEntry;
-            }
-            throw new IllegalStateException("Internal error: entry not in cache!");
+        @Override
+        public int compare(Node node1,Node node2) {
+            return Integer.compare(node1.getNodeID(),node2.getNodeID());
         }
     }
-    public void addNode(Node node) {
-        int hashCode=m_directBlockingChecker.blockingHashCode(node);
-        int bucketIndex=getIndexFor(hashCode,m_buckets.length);
-        CacheEntry entry=m_buckets[bucketIndex];
-        while (entry!=null) {
-            if (hashCode==entry.m_hashCode && m_directBlockingChecker.isBlockedBy(entry.m_node,node))
-                throw new IllegalStateException("Internal error: node already in the cache!");
-            entry=entry.m_nextEntry;
-        }
-        if (m_emptyEntries==null)
-            entry=new CacheEntry();
-        else {
-            entry=m_emptyEntries;
-            m_emptyEntries=m_emptyEntries.m_nextEntry;
-        }
-        entry.initialize(node,hashCode,m_buckets[bucketIndex]);
-        m_buckets[bucketIndex]=entry;
-        // When a node is added to the cache, we record with the node the entry.
-        // This is used to remove nodes from the cache. Note that changes to a node
-        // can affect its label. Therefore, we CANNOT remove a node by taking its present
-        // blocking hash-code, as this can be different from the hash-code used at the
-        // time the node has been added to the cache.
-        node.setBlockingCargo(entry);
-        m_numberOfElements++;
-        if (m_numberOfElements>=m_threshold)
-            resize(m_buckets.length*2);
-    }
-    protected void resize(int newCapacity) {
-        CacheEntry[] newBuckets=new CacheEntry[newCapacity];
-        for (int i=0;i<m_buckets.length;i++) {
-            CacheEntry entry=m_buckets[i];
-            while (entry!=null) {
-                CacheEntry nextEntry=entry.m_nextEntry;
-                int newIndex=getIndexFor(entry.m_hashCode,newCapacity);
-                entry.m_nextEntry=newBuckets[newIndex];
-                newBuckets[newIndex]=entry;
-                entry=nextEntry;
-            }
-        }
-        m_buckets=newBuckets;
-        m_threshold=(int)(newCapacity*0.75);
-    }
-    public Node getBlocker(Node node) {
-        if (m_directBlockingChecker.canBeBlocked(node)) {
-            int hashCode=m_directBlockingChecker.blockingHashCode(node);
-            int bucketIndex=getIndexFor(hashCode,m_buckets.length);
-            CacheEntry entry=m_buckets[bucketIndex];
-            while (entry!=null) {
-                if (hashCode==entry.m_hashCode && m_directBlockingChecker.isBlockedBy(entry.m_node,node))
-                    return entry.m_node;
-                entry=entry.m_nextEntry;
-            }
-        }
-        return null;
-    }
-    protected static int getIndexFor(int c,int tableLength) {
-        int hashCode=c;
-        hashCode+=~(hashCode << 9);
-        hashCode^=(hashCode >>> 14);
-        hashCode+=(hashCode << 4);
-        hashCode^=(hashCode >>> 10);
-        return hashCode & (tableLength-1);
-    }
 
-    public static class CacheEntry implements Serializable {
-        private static final long serialVersionUID=-7047487963170250200L;
+    /** nodes with the same blocking signature whose parents aren't blocked */
+    protected static class SignatureGroup implements Serializable {
+        private static final long serialVersionUID=1L;
 
-        protected Node m_node;
-        protected int m_hashCode;
-        protected CacheEntry m_nextEntry;
+        protected final int m_hashCode;
+        protected final TreeSet<Node> m_nodes=new TreeSet<>(NodeOrder.INSTANCE);
 
-        public void initialize(Node node,int hashCode,CacheEntry nextEntry) {
-            m_node=node;
+        protected SignatureGroup(int hashCode) {
             m_hashCode=hashCode;
-            m_nextEntry=nextEntry;
         }
     }
 }

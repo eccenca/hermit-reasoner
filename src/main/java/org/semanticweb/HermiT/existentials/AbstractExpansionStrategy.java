@@ -19,7 +19,9 @@ package org.semanticweb.HermiT.existentials;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.TreeSet;
 
 import org.semanticweb.HermiT.blocking.BlockingStrategy;
 import org.semanticweb.HermiT.model.AtLeast;
@@ -67,6 +69,12 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     protected Node m_firstNodeToExpand;
     /** true if the next search has to start from the first node, e.g. after backtracking */
     protected boolean m_expandFromFirstNode=true;
+    /**
+     * The active nodes that have or had unprocessed existentials since the last search from the
+     * first node, in the order of the tableau; the search goes through these from the first node
+     * to expand, not through all nodes, most of which have none.
+     */
+    protected final TreeSet<Node> m_nodesWithExistentials=new TreeSet<>(NodeOrder.INSTANCE);
     protected final List<ExistentialConcept> m_processedExistentials;
     protected final List<Node> m_auxiliaryNodes1;
     protected final List<Node> m_auxiliaryNodes2;
@@ -113,6 +121,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_blockingStrategy.clear();
         m_firstNodeToExpand=null;
         m_expandFromFirstNode=true;
+        m_nodesWithExistentials.clear();
         m_processedExistentials.clear();
         m_ternaryExtensionTableSearch01Bound.clear();
         m_ternaryExtensionTableSearch02Bound.clear();
@@ -125,7 +134,17 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_blockingStrategy.computeBlocking(finalChance);
         updateFirstNodeToExpand(firstNodeWithChangedBlocking);
         boolean extensionsChanged=false;
-        Node node=m_expandFromFirstNode ? m_tableau.getFirstTableauNode() : m_firstNodeToExpand;
+        Node node;
+        if (m_expandFromFirstNode) {
+            // backtracking can restore unprocessed existentials anywhere
+            m_nodesWithExistentials.clear();
+            for (Node tableauNode=m_tableau.getFirstTableauNode();tableauNode!=null;tableauNode=tableauNode.getNextTableauNode())
+                if (tableauNode.isActive() && tableauNode.hasUnprocessedExistentials())
+                    m_nodesWithExistentials.add(tableauNode);
+            node=m_nodesWithExistentials.isEmpty() ? null : m_nodesWithExistentials.first();
+        }
+        else
+            node=(m_firstNodeToExpand==null ? null : m_nodesWithExistentials.ceiling(m_firstNodeToExpand));
         m_expandFromFirstNode=false;
         m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
@@ -173,7 +192,11 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
                     m_interruptFlag.checkInterrupt();
                 }
             }
-            node=node.getNextTableauNode();
+            Node nextNode=m_nodesWithExistentials.higher(node);
+            // an inactive node can only become active again by backtracking
+            if (!node.isActive() || !node.hasUnprocessedExistentials())
+                m_nodesWithExistentials.remove(node);
+            node=nextNode;
             m_interruptFlag.checkInterrupt();
         }
         // the search may have stopped early: the nodes from here on weren't checked
@@ -190,8 +213,10 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public void assertionAdded(Concept concept,Node node,boolean isCore) {
         m_blockingStrategy.assertionAdded(concept,node,isCore);
-        if (concept instanceof ExistentialConcept)
+        if (concept instanceof ExistentialConcept) {
+            m_nodesWithExistentials.add(node);
             updateFirstNodeToExpand(node);
+        }
     }
     @Override
     public void assertionCoreSet(Concept concept,Node node) {
@@ -252,6 +277,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         // nodes are destroyed in the reverse order of their creation, so those after it are gone
         if (m_firstNodeToExpand==node)
             m_firstNodeToExpand=null;
+        m_nodesWithExistentials.remove(node);
     }
     @Override
     public void branchingPointPushed() {
@@ -379,4 +405,15 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      * This method performs the actual expansion.
      */
     protected abstract void expandExistential(AtLeast atLeast,Node forNode);
+
+    /** orders nodes as in the tableau */
+    protected static class NodeOrder implements Comparator<Node>,Serializable {
+        private static final long serialVersionUID=1L;
+        protected static final NodeOrder INSTANCE=new NodeOrder();
+
+        @Override
+        public int compare(Node node1,Node node2) {
+            return Integer.compare(node1.getNodeID(),node2.getNodeID());
+        }
+    }
 }
