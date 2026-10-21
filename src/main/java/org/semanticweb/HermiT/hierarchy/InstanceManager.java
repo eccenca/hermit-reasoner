@@ -917,13 +917,18 @@ public class InstanceManager {
                     }
                     if (atomicConceptElement.hasPossibles()) {
                         Set<Individual> nonInstances=new HashSet<>();
-                        for (Individual individual : atomicConceptElement.getPossibleInstances()) {
+                        // a copy: the model of a test can refute other possible instances, which
+                        // moves them to the parents (see isInstance())
+                        Set<Individual> possibleInstances=new HashSet<>(atomicConceptElement.getPossibleInstances());
+                        for (Individual individual : possibleInstances) {
+                            if (!atomicConceptElement.isPossible(individual))
+                                continue;
                             if (isInstance(individual, atomicConcept))
                                 atomicConceptElement.m_knownInstances.add(individual);
                             else
                                 nonInstances.add(individual);
                         }
-                        atomicConceptElement.m_possibleInstances.clear();
+                        atomicConceptElement.m_possibleInstances.removeAll(possibleInstances);
                         for (HierarchyNode<AtomicConcept> parent : parents) {
                             AtomicConcept parentRepresentative=parent.getRepresentative();
                             AtomicConceptElement parentElement=m_conceptToElement.get(parentRepresentative);
@@ -1169,6 +1174,9 @@ public class InstanceManager {
             Set<Individual> possibleInstances=representativeElement.getPossibleInstances();
             if (!possibleInstances.isEmpty()) {
                 for (Individual possibleInstance : new HashSet<>(possibleInstances)) {
+                    // the model of an earlier test may have refuted it (see isInstance())
+                    if (!representativeElement.isPossible(possibleInstance))
+                        continue;
                     if (isInstance(possibleInstance, representative))
                         representativeElement.setToKnown(possibleInstance);
                     else {
@@ -1469,14 +1477,56 @@ public class InstanceManager {
         }
     }
     protected boolean isInstance(Individual individual,AtomicConcept atomicConcept) {
-        boolean result = !m_reasoner.getTableau().isSatisfiable(true,false,null,Collections.singleton(Atom.create(atomicConcept,individual)),null,null,null,ReasoningTaskDescription.isInstanceOf(atomicConcept,individual));
+        Map<Individual,Node> nodesForIndividuals=new HashMap<>();
+        for (Individual ind : m_individuals)
+            nodesForIndividuals.put(ind,null);
+        boolean result = !m_reasoner.getTableau().isSatisfiable(true,false,null,Collections.singleton(Atom.create(atomicConcept,individual)),null,null,nodesForIndividuals,ReasoningTaskDescription.isInstanceOf(atomicConcept,individual));
         if (m_tableauMonitor!=null) {
             if (result)
                 m_tableauMonitor.possibleInstanceIsInstance();
             else 
                 m_tableauMonitor.possibleInstanceIsNotInstance();
         }
+        if (!result)
+            refutePossibleInstances(nodesForIndividuals);
         return result;
+    }
+    /**
+     * After a satisfiable test, the tableau is a model: a possible instance of a concept that
+     * doesn't have the concept in its label there isn't an instance of it. As after a failed test,
+     * it is then a possible instance of the concept's parents. Testing every possible instance on
+     * its own took most of the time of realisation with many individuals: e.g. 310 tests of the
+     * whole ABox, 71 of them positive, for 100 pizzas linked to their toppings.
+     *
+     * @param nodesForIndividuals the nodes of the individuals in the model
+     */
+    protected void refutePossibleInstances(Map<Individual,Node> nodesForIndividuals) {
+        ExtensionManager extensionManager=m_reasoner.getTableau().getExtensionManager();
+        boolean changed=true;
+        while (changed) {
+            changed=false;
+            for (Map.Entry<AtomicConcept,AtomicConceptElement> entry : new ArrayList<>(m_conceptToElement.entrySet())) {
+                AtomicConcept concept=entry.getKey();
+                AtomicConceptElement element=entry.getValue();
+                if (!element.hasPossibles() || concept.equals(m_topConcept))
+                    continue;
+                HierarchyNode<AtomicConcept> hierarchyNode=m_currentConceptHierarchy.getNodeForElement(concept);
+                for (Individual individual : new ArrayList<>(element.getPossibleInstances())) {
+                    Node node=nodesForIndividuals.get(individual);
+                    if (node==null || extensionManager.containsConceptAssertion(concept,node.getCanonicalNode()))
+                        continue;
+                    element.m_possibleInstances.remove(individual);
+                    for (HierarchyNode<AtomicConcept> parent : hierarchyNode.getParentNodes()) {
+                        AtomicConcept parentConcept=parent.getRepresentative();
+                        AtomicConceptElement parentElement=m_conceptToElement.computeIfAbsent(parentConcept,key->new AtomicConceptElement(null,null));
+                        if (parentConcept.equals(m_topConcept))
+                            parentElement.m_knownInstances.add(individual);
+                        else if (!parentElement.isKnown(individual) && parentElement.addPossible(individual))
+                            changed=true;
+                    }
+                }
+            }
+        }
     }
     protected boolean isRoleInstance(Role role, Individual ind1, Individual ind2) {
         OWLDataFactory factory=m_reasoner.getDataFactory();
