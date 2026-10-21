@@ -11,7 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- The dependencies are updated within their major versions: commons-cli 1.4 → 1.11.0, commons-logging 1.1.3 → 1.4.0, Axiom 1.2.14 → 1.2.22 (which brings woodstox-core-asl 4.2.0 instead of 4.1.4 and jaxen 1.1.6 instead of 1.1.4, and no longer geronimo-javamail), and for the tests JUnit 4.12 → 4.13.2.
+- The dependencies are updated: commons-cli 1.4 → 1.11.0, commons-logging 1.1.3 → 1.4.0, and for the tests JUnit 4.12 → 4.13.2. Axiom is no longer used (see below), and with it ten libraries are no longer needed: the four Axiom modules, jaxen, woodstox-core-asl, stax2-api, apache-mime4j-core and two Geronimo specs.
+
+### Fixed
+
+- `rdf:XMLLiteral` values lost an attribute that came after another in the opposite of the canonical order (`a="2"` in `<a b="1" a="2"/>`), and characters outside the Basic Multilingual Plane (e.g. emoji) became question marks: the literals were canonicalized with Axiom, now with the JDK.
 
 ## [1.4.6.519-eccenca.2] 2026-10-21
 
