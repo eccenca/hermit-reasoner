@@ -39,6 +39,15 @@ public interface DirectBlockingChecker {
      */
     boolean isBlockedBy(Node blocker,Node blocked);
     /**
+     * @param node1 a node that can be blocked
+     * @param node2 a node that can be blocked
+     * @return true if the nodes have the same blocking signature, i.e. one would block the other
+     *         if it weren't blocked itself
+     */
+    default boolean hasSameBlockingSignature(Node node1,Node node2) {
+        throw new UnsupportedOperationException("Not supported by "+getClass().getSimpleName());
+    }
+    /**
      * @param node node
      * @return hash code
      */

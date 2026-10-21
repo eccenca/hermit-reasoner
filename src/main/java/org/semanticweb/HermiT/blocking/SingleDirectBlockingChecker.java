@@ -55,6 +55,10 @@ public class SingleDirectBlockingChecker implements DirectBlockingChecker,Serial
             ((SingleBlockingObject)blocker.getBlockingObject()).getAtomicConceptsLabel()==((SingleBlockingObject)blocked.getBlockingObject()).getAtomicConceptsLabel();
     }
     @Override
+    public boolean hasSameBlockingSignature(Node node1,Node node2) {
+        return ((SingleBlockingObject)node1.getBlockingObject()).getAtomicConceptsLabel()==((SingleBlockingObject)node2.getBlockingObject()).getAtomicConceptsLabel();
+    }
+    @Override
     public int blockingHashCode(Node node) {
         return ((SingleBlockingObject)node.getBlockingObject()).m_atomicConceptsLabelHashCode;
     }

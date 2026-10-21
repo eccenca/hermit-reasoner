@@ -66,6 +66,16 @@ public class PairWiseDirectBlockingChecker implements DirectBlockingChecker,Seri
             blockerObject.getToParentLabel()==blockedObject.getToParentLabel();
     }
     @Override
+    public boolean hasSameBlockingSignature(Node node1,Node node2) {
+        PairWiseBlockingObject object1=(PairWiseBlockingObject)node1.getBlockingObject();
+        PairWiseBlockingObject object2=(PairWiseBlockingObject)node2.getBlockingObject();
+        return
+            object1.getAtomicConceptsLabel()==object2.getAtomicConceptsLabel() &&
+            ((PairWiseBlockingObject)node1.getParent().getBlockingObject()).getAtomicConceptsLabel()==((PairWiseBlockingObject)node2.getParent().getBlockingObject()).getAtomicConceptsLabel() &&
+            object1.getFromParentLabel()==object2.getFromParentLabel() &&
+            object1.getToParentLabel()==object2.getToParentLabel();
+    }
+    @Override
     public int blockingHashCode(Node node) {
         PairWiseBlockingObject nodeObject=(PairWiseBlockingObject)node.getBlockingObject();
         return
