@@ -195,10 +195,6 @@
 						<Embed-Dependency>
 							automaton,
 							commons-logging,
-							axiom-api,
-							axiom-c14n,
-							axiom-impl,
-							axiom-dom,
 							trove4j,
 							commons-cli
 						</Embed-Dependency>
@@ -242,26 +238,6 @@
 			<groupId>net.sourceforge.owlapi</groupId>
 			<artifactId>owlapi-distribution</artifactId>
 			<version>5.5.1</version>
-		</dependency>
-		<dependency>
-			<groupId>org.apache.ws.commons.axiom</groupId>
-			<artifactId>axiom-api</artifactId>
-			<version>1.2.22</version>
-		</dependency>
-		<dependency>
-			<groupId>org.apache.ws.commons.axiom</groupId>
-			<artifactId>axiom-c14n</artifactId>
-			<version>1.2.22</version>
-		</dependency>
-		<dependency>
-			<groupId>org.apache.ws.commons.axiom</groupId>
-			<artifactId>axiom-impl</artifactId>
-			<version>1.2.22</version>
-		</dependency>
-		<dependency>
-			<groupId>org.apache.ws.commons.axiom</groupId>
-			<artifactId>axiom-dom</artifactId>
-			<version>1.2.22</version>
 		</dependency>
 		<dependency>
 			<groupId>dk.brics.automaton</groupId>
