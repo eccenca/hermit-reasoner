@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- The dependencies are updated: commons-cli 1.4 → 1.11.0, commons-logging 1.1.3 → 1.4.0, and for the tests JUnit 4.12 → 4.13.2. Axiom is no longer used (see below), and with it ten libraries are no longer needed: the four Axiom modules, jaxen, woodstox-core-asl, stax2-api, apache-mime4j-core and two Geronimo specs.
+- The dependencies are updated: commons-cli 1.4 → 1.11.0, commons-logging 1.1.3 → 1.4.0, and for the tests JUnit 4.12 → 4.13.2; the maven-bundle-plugin 3.2.0 → 6.2.0, which can read the updated libraries. Axiom is no longer used (see below), and with it ten libraries are no longer needed: the four Axiom modules, jaxen, woodstox-core-asl, stax2-api, apache-mime4j-core and two Geronimo specs.
 
 ### Fixed
 
