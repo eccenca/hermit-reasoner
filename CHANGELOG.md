@@ -7,6 +7,13 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- The same ontology is processed in the same order in every run, so the search and its running time no longer vary between runs: with 200 pizzas linked to their toppings, the consistency check took between 7 and 19 seconds, now 7. The axioms came in the order of OWLAPI's collections, which can differ between runs, and HermiT's own objects had identity hash codes, which decide the order of its hash sets.
+- Realisation uses the model of a failed instance test to rule out other possible instances, which saves tests of the whole ABox: 100 pizzas linked to their toppings take 248 tests instead of 297.
+
 ## [1.4.6.519-eccenca.1] 2026-10-21
 
 ### Fixed
