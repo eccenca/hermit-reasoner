@@ -7,6 +7,12 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- The dependencies are updated within their major versions: commons-cli 1.4 → 1.11.0, commons-logging 1.1.3 → 1.4.0, Axiom 1.2.14 → 1.2.22 (which brings woodstox-core-asl 4.2.0 instead of 4.1.4 and jaxen 1.1.6 instead of 1.1.4, and no longer geronimo-javamail), and for the tests JUnit 4.12 → 4.13.2.
+
 ## [1.4.6.519-eccenca.2] 2026-10-21
 
 ### Changed
