@@ -53,6 +53,21 @@ public class NegatedAtomicRole {
         return s_interningManager.intern(this);
     }
 
+    /** see {@link #hashCode()}; 0 until it is computed */
+    private transient int m_hashCode;
+
+    /**
+     * The hash code of the content rather than of the identity, which differs between runs: hash
+     * sets and maps of these objects then have the same order in every run, and so do the search
+     * and its running time. Instances are interned, so equal content means the same object.
+     */
+    @Override
+    public int hashCode() {
+        int hashCode=m_hashCode;
+        if (hashCode==0)
+            m_hashCode=hashCode=s_interningManager.getHashCode(this);
+        return hashCode;
+    }
     protected static final InterningManager<NegatedAtomicRole> s_interningManager=new InterningManager<NegatedAtomicRole>() {
         @Override
         protected boolean equal(NegatedAtomicRole object1,NegatedAtomicRole object2) {

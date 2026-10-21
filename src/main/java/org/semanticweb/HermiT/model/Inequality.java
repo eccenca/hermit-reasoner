@@ -29,6 +29,11 @@ public class Inequality implements DLPredicate,Serializable {
 
     /**Instance.*/
     public static final Inequality INSTANCE=new Inequality();
+    /** the same in every run, unlike the identity's: see {@link AtomicConcept#hashCode()} */
+    @Override
+    public int hashCode() {
+        return getClass().getName().hashCode();
+    }
     
     protected Inequality () {
     }

@@ -28,6 +28,11 @@ public class NodeIDLessEqualThan implements DLPredicate,Serializable {
     private static final long serialVersionUID=5572346926189452451L;
     /**Instance.*/
     public static final NodeIDLessEqualThan INSTANCE=new NodeIDLessEqualThan();
+    /** the same in every run, unlike the identity's: see {@link AtomicConcept#hashCode()} */
+    @Override
+    public int hashCode() {
+        return getClass().getName().hashCode();
+    }
     
     protected NodeIDLessEqualThan () {
     }
