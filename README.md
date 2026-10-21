@@ -1,0 +1,29 @@
+# HermiT, with fixes
+
+This is a fork of [HermiT](https://github.com/owlcs/hermit-reasoner), the OWL 2 DL reasoner, for OWLAPI 5, by eccenca GmbH. It fixes bugs that make HermiT 1.4.5.519 give wrong or incomplete results and makes it faster with many individuals, for use in eccenca-reasoner, the reasoner of the Corporate Memory plugin [cmem-plugin-reason](https://github.com/eccenca/cmem-plugin-reason). The changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+It is based on the `master` branch of owlcs/hermit-reasoner at df7e00b9, which is HermiT 1.4.5.519 plus an unreleased fix of class expression simplification for OWLAPI 5. Each change is meant to be proposed upstream; once all of them are merged and released, this fork is no longer needed.
+
+## Branches
+
+- `master`: upstream, unchanged.
+- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `fixes`; two of them build on another change to the same code, which their commit messages name.
+- `fixes`: `run-wg-tests` with all changes merged, plus this README and the changelog. Releases of the fork are built from here.
+
+## Versions
+
+Releases of the fork are versioned as `<upstream version>-eccenca.<n>`, e.g. `1.4.6.519-eccenca.1`, so that they can't be mistaken for upstream releases. `Reasoner.getReasonerVersion()` gives the numbers before the suffix.
+
+## Building
+
+```
+mvn package
+```
+
+The test suite has 7 known failures and 1 known error. The failures are in `NormalizationTest`, which compares the normalized axioms as strings that OWLAPI 5 prints differently. The error is in `OWLLinkTest.testBobTests`, whose test file `11.owl` has an empty `owl:unionOf`, on which OWLAPI's RDF/XML parser throws an exception ([owlcs/owlapi#951](https://github.com/owlcs/owlapi/issues/951)). To build without running the tests, use `mvn package -DskipTests`.
+
+With the system property `org.semanticweb.HermiT.verifyBlocking=true`, every update of the blocking status is checked against a computation from scratch, which is slow; the test suite passes with it.
+
+## License
+
+HermiT is licensed under the [GNU Lesser General Public License 3.0](http://www.gnu.org/licenses/lgpl-3.0.html) or later, and so are the changes in this fork.

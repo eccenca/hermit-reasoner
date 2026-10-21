@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `getSameIndividuals` could miss individuals that are the same: an individual was only tested against the one it was merged into in the first model, so two individuals merged into a third that is neither of them were never tested against each other (e.g. `i3` and `i8` merged into `i20`, with `i3 = i8` entailed). All individuals in the same node are now candidates; each test either finds two of them the same or separates them by the nodes of its model, so that `n` instances of an enumeration such as `{red, green, blue}` still take fewer than `2n` tests.
 
+- `getReasonerVersion()` gave 1.4.1.513, also in the releases after it; it now gives the numbers of the project's version, e.g. 1.4.6.519.
+
 ### Changed
 
 - The consistency check with many linked individuals is faster: after every disjunction, blocking was recomputed and existentials were searched for over the whole tableau. Now only the changed nodes and those depending on them are updated, and only nodes with existentials searched. 400 pizzas from the pizza ontology took 60 seconds (median of 6 runs; between 40 seconds and 16 minutes), now 32 (between 13 and 43). The time varies a lot between runs because the order of the search depends on hash codes.
