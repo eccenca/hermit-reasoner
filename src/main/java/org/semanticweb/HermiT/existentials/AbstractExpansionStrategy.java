@@ -19,6 +19,7 @@ package org.semanticweb.HermiT.existentials;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.TreeSet;
@@ -67,14 +68,25 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      * billion times, to find 100,000 with existentials to expand.
      */
     protected Node m_firstNodeToExpand;
-    /** true if the next search has to start from the first node, e.g. after backtracking */
+    /** true if the next search has to start from the first node, e.g. after clearing */
     protected boolean m_expandFromFirstNode=true;
     /**
      * The active nodes that have or had unprocessed existentials since the last search from the
      * first node, in the order of the tableau; the search goes through these from the first node
-     * to expand, not through all nodes, most of which have none.
+     * to expand, not through all nodes, most of which have none. Backtracking adds the nodes whose
+     * existentials become unprocessed again or that become active again.
      */
     protected final TreeSet<Node> m_nodesWithExistentials=new TreeSet<>(NodeOrder.INSTANCE);
+    /**
+     * The first node to expand and whether to search from the first node, when each branching
+     * point was pushed, for backtracking to it. Searching from the first node after backtracking
+     * went through all nodes, after every backtracking: with 20,000 linked individuals, that took
+     * most of the time of the consistency check.
+     */
+    protected Node[] m_firstNodeToExpandByBranchingPoint=new Node[16];
+    protected boolean[] m_expandFromFirstNodeByBranchingPoint=new boolean[16];
+    /** if true, every search checks that it doesn't miss a node with existentials to expand, which is slow */
+    protected static final boolean VERIFY=Boolean.getBoolean("org.semanticweb.HermiT.verifyExistentials");
     protected final List<ExistentialConcept> m_processedExistentials;
     protected final List<Node> m_auxiliaryNodes1;
     protected final List<Node> m_auxiliaryNodes2;
@@ -136,15 +148,18 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         boolean extensionsChanged=false;
         Node node;
         if (m_expandFromFirstNode) {
-            // backtracking can restore unprocessed existentials anywhere
+            // e.g. after clearing: find the nodes with unprocessed existentials
             m_nodesWithExistentials.clear();
             for (Node tableauNode=m_tableau.getFirstTableauNode();tableauNode!=null;tableauNode=tableauNode.getNextTableauNode())
                 if (tableauNode.isActive() && tableauNode.hasUnprocessedExistentials())
                     m_nodesWithExistentials.add(tableauNode);
             node=m_nodesWithExistentials.isEmpty() ? null : m_nodesWithExistentials.first();
         }
-        else
+        else {
             node=(m_firstNodeToExpand==null ? null : m_nodesWithExistentials.ceiling(m_firstNodeToExpand));
+            if (VERIFY)
+                verifyFirstNodeToExpand(node);
+        }
         m_expandFromFirstNode=false;
         m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
@@ -203,6 +218,21 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         updateFirstNodeToExpand(node);
         return extensionsChanged;
     }
+    /** @return true if the node has an existential that isn't satisfied */
+    protected boolean hasExistentialToExpand(Node node) {
+        for (ExistentialConcept existentialConcept : node.getUnprocessedExistentials())
+            if (!(existentialConcept instanceof AtLeast) || isSatisfied((AtLeast)existentialConcept,node)==SatType.NOT_SATISFIED)
+                return true;
+        return false;
+    }
+    /**
+     * Throws an exception if the search from the given node misses a node with existentials to expand.
+     */
+    protected void verifyFirstNodeToExpand(Node firstNode) {
+        for (Node node=m_tableau.getFirstTableauNode();node!=null;node=node.getNextTableauNode())
+            if (node.isActive() && !node.isBlocked() && hasExistentialToExpand(node) && (!m_nodesWithExistentials.contains(node) || firstNode==null || node.getNodeID()<firstNode.getNodeID()))
+                throw new IllegalStateException("The search for existentials to expand misses node "+node.getNodeID()+".");
+    }
     /**
      * @param node a node that may have existentials to expand, or null
      */
@@ -259,12 +289,18 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public void nodesUnmerged(Node mergeFrom,Node mergeInto) {
         m_blockingStrategy.nodesUnmerged(mergeFrom,mergeInto);
-        updateFirstNodeToExpand(mergeFrom);
-        updateFirstNodeToExpand(mergeInto);
+        unprocessedExistentialsAdded(mergeFrom);
+        unprocessedExistentialsAdded(mergeInto);
     }
     @Override
     public void nodeStatusChanged(Node node) {
         m_blockingStrategy.nodeStatusChanged(node);
+        unprocessedExistentialsAdded(node);
+    }
+    @Override
+    public void unprocessedExistentialsAdded(Node node) {
+        if (node.isActive() && node.hasUnprocessedExistentials())
+            m_nodesWithExistentials.add(node);
         updateFirstNodeToExpand(node);
     }
     @Override
@@ -281,12 +317,22 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     }
     @Override
     public void branchingPointPushed() {
+        int level=m_tableau.getCurrentBranchingPointLevel();
+        if (level>=m_firstNodeToExpandByBranchingPoint.length) {
+            int newLength=Math.max(level+1,m_firstNodeToExpandByBranchingPoint.length*3/2);
+            m_firstNodeToExpandByBranchingPoint=Arrays.copyOf(m_firstNodeToExpandByBranchingPoint,newLength);
+            m_expandFromFirstNodeByBranchingPoint=Arrays.copyOf(m_expandFromFirstNodeByBranchingPoint,newLength);
+        }
+        m_firstNodeToExpandByBranchingPoint[level]=m_firstNodeToExpand;
+        m_expandFromFirstNodeByBranchingPoint[level]=m_expandFromFirstNode;
     }
     @Override
     public void backtrack() {
-        // backtracking can restore unprocessed existentials anywhere
-        m_expandFromFirstNode=true;
-        m_firstNodeToExpand=null;
+        // the state when the branching point was pushed; the nodes that backtracking gives
+        // unprocessed existentials again or makes active again are added as it does so
+        int level=m_tableau.getCurrentBranchingPointLevel();
+        m_firstNodeToExpand=m_firstNodeToExpandByBranchingPoint[level];
+        m_expandFromFirstNode=m_expandFromFirstNodeByBranchingPoint[level];
     }
     @Override
     public void modelFound() {

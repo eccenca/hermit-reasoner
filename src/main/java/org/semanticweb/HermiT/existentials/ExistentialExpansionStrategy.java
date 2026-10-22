@@ -127,6 +127,11 @@ public interface ExistentialExpansionStrategy {
      */
     void nodeStatusChanged(Node node);
     /**
+     * @param node a node that got unprocessed existentials, e.g. back by backtracking
+     */
+    default void unprocessedExistentialsAdded(Node node) {
+    }
+    /**
      * @param node node
      */
     void nodeInitialized(Node node);
