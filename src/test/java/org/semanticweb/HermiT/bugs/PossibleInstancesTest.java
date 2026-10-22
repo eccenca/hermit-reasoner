@@ -3,9 +3,11 @@ package org.semanticweb.HermiT.bugs;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.io.InputStream;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.zip.GZIPInputStream;
 
 import org.junit.Test;
 import org.semanticweb.HermiT.Configuration;
@@ -80,6 +82,35 @@ public class PossibleInstancesTest {
         assertEquals("Pizza Thing", types.get("p1"));
         assertEquals("ItalianPizza Pizza Thing", types.get("p5"));
         assertEquals(PIZZAS, types.size());
+        reasoner.dispose();
+    }
+
+    @Test
+    public void shouldSettlePossibleInstancesOfDefinedSubclasses() throws Exception {
+        // 400 pizzas of the pizza ontology with toppings, reasoned on as eccenca-reasoner does: a
+        // pizza with a fish topping was a possible meaty pizza; avoiding only that type, the model
+        // still chose non-vegetarian, which leads to it, and the pizzas that are non-vegetarian in
+        // every model were tested one by one when their possible type was refuted, 100 of them
+        OWLOntology ont;
+        try (InputStream in = new GZIPInputStream(getClass().getResourceAsStream("pizzas-400.nt.gz"))) {
+            ont = OWLManager.createOWLOntologyManager().loadOntologyFromOntologyDocument(in);
+        }
+        InstanceTestCounter counter = new InstanceTestCounter();
+        Configuration configuration = new Configuration();
+        configuration.monitor = counter;
+        Reasoner reasoner = new Reasoner(configuration, ont);
+        reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        reasoner.precomputeInferences(InferenceType.OBJECT_PROPERTY_HIERARCHY);
+        Map<String, String> types = new TreeMap<>();
+        ont.individualsInSignature().forEach(i -> types.put(i.getIRI().getShortForm(), reasoner.getTypes(i, false).entities()
+            .map(c -> c.getIRI().getFragment()).sorted().collect(Collectors.joining(" "))));
+        assertTrue(counter.instanceTests + " instance tests", counter.instanceTests <= 5);
+        // as JFact gives them
+        assertEquals("DomainConcept Food Pizza Thing", types.get("pizza0"));
+        assertEquals("CheeseyPizza DomainConcept Food InterestingPizza Pizza Thing", types.get("pizza1"));
+        assertEquals("DomainConcept Food InterestingPizza NonVegetarianPizza Pizza Thing", types.get("pizza2"));
+        assertEquals("DomainConcept Food NonVegetarianPizza Pizza Thing", types.get("pizza3"));
+        assertEquals("DomainConcept Food Pizza Thing", types.get("pizza108"));
         reasoner.dispose();
     }
 
