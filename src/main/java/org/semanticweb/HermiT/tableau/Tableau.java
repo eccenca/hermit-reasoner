@@ -116,6 +116,16 @@ public final class Tableau implements Serializable {
     protected int m_nextTestsFromScratch=1;
     /** if true, every test on the model of the ABox is done from scratch too, and the results are compared */
     protected static final boolean VERIFY_ABOX_MODEL=Boolean.getBoolean("org.semanticweb.HermiT.verifyABoxModel");
+    /**
+     * The concepts that the disjunctions of each node try last, for a model that has as few of them
+     * as possible; null for the usual order.
+     */
+    protected Map<Individual,Set<AtomicConcept>> m_conceptsToAvoid;
+    protected Map<Node,Set<AtomicConcept>> m_conceptsToAvoidByNode;
+    /** the number of iterations after which a test stops with an IterationLimitExceededException, 0 for no limit */
+    protected long m_iterationLimit;
+    protected long m_iterationsOfLastRun;
+    protected long m_aboxModelIterations;
 
     /**
      * @param interruptFlag interruptFlag
@@ -455,10 +465,61 @@ public final class Tableau implements Serializable {
         // Ensure that at least one individual exists.
         if (m_firstTableauNode==null)
             createNewNINode(m_dependencySetFactory.emptySet());
+        if (m_conceptsToAvoid!=null) {
+            m_conceptsToAvoidByNode=new HashMap<>();
+            for (Map.Entry<Individual,Set<AtomicConcept>> entry : m_conceptsToAvoid.entrySet()) {
+                Node node=termsToNodes.get(entry.getKey());
+                if (node!=null)
+                    m_conceptsToAvoidByNode.put(node,entry.getValue());
+            }
+        }
         return runCalculus();
     }
+    /**
+     * Makes the following tests try the disjuncts that make an individual an instance of one of the
+     * given concepts last, until this is called with null.
+     *
+     * @param conceptsToAvoid the concepts to avoid for each individual, or null
+     */
+    public void setConceptsToAvoid(Map<Individual,Set<AtomicConcept>> conceptsToAvoid) {
+        m_conceptsToAvoid=conceptsToAvoid;
+        m_conceptsToAvoidByNode=null;
+    }
+    protected int[] moveAvoidedDisjunctsLast(GroundDisjunction groundDisjunction,int[] sortedDisjunctIndexes) {
+        int[] result=new int[sortedDisjunctIndexes.length];
+        int next=0;
+        for (int pass=0;pass<2;pass++)
+            for (int disjunctIndex : sortedDisjunctIndexes) {
+                DLPredicate dlPredicate=groundDisjunction.getDLPredicate(disjunctIndex);
+                Set<AtomicConcept> concepts=dlPredicate instanceof AtomicConcept ? m_conceptsToAvoidByNode.get(groundDisjunction.getArgument(disjunctIndex,0)) : null;
+                boolean avoided=concepts!=null && concepts.contains(dlPredicate);
+                if (avoided==(pass==1))
+                    result[next++]=disjunctIndex;
+            }
+        return result;
+    }
+    /**
+     * Makes the following tests stop with an IterationLimitExceededException after the given number
+     * of iterations of the calculus; the tableau is then cleared by the next test.
+     *
+     * @param iterationLimit the number of iterations, or 0 for no limit
+     */
+    public void setIterationLimit(long iterationLimit) {
+        m_iterationLimit=iterationLimit;
+    }
+    /**
+     * @return the number of iterations of the calculus it took to build the model of the ABox, or of
+     *         the last test if there is no such model
+     */
+    public long getIterationsOfABoxModel() {
+        return m_aboxModelLevel>=0 ? m_aboxModelIterations : m_iterationsOfLastRun;
+    }
+    /** Thrown when a test exceeds the limit set with setIterationLimit. */
+    public static class IterationLimitExceededException extends RuntimeException {
+        private static final long serialVersionUID=1L;
+    }
     protected boolean canUseABoxModel(boolean loadPermanentABox) {
-        if (!loadPermanentABox || m_aboxModelInconsistent || m_additionalDLOntology!=null || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
+        if (!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || m_additionalDLOntology!=null || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
             return false;
         if (m_testsFromScratch>0) {
             m_testsFromScratch--;
@@ -553,6 +614,7 @@ public final class Tableau implements Serializable {
             return false;
         }
         m_aboxModelDeterministic=m_isCurrentModelDeterministic;
+        m_aboxModelIterations=m_iterationsOfLastRun;
         pushBranchingPoint(new BranchingPoint(this));
         m_aboxModelLevel=m_currentBranchingPoint;
         m_nonbacktrackableBranchingPoint=m_aboxModelLevel;
@@ -632,7 +694,11 @@ public final class Tableau implements Serializable {
             if (m_tableauMonitor!=null)
                 m_tableauMonitor.saturateStarted();
             boolean hasMoreWork=true;
+            m_iterationsOfLastRun=0;
             while (hasMoreWork) {
+                if (m_iterationLimit>0 && m_iterationsOfLastRun>=m_iterationLimit)
+                    throw new IterationLimitExceededException();
+                m_iterationsOfLastRun++;
                 if (m_tableauMonitor!=null)
                     m_tableauMonitor.iterationStarted();
                 hasMoreWork=doIteration();
@@ -695,6 +761,8 @@ public final class Tableau implements Serializable {
                     m_tableauMonitor.processGroundDisjunctionStarted(groundDisjunction);
                 if (!groundDisjunction.isPruned() && !groundDisjunction.isSatisfied(this)) {
                     int[] sortedDisjunctIndexes=groundDisjunction.getGroundDisjunctionHeader().getSortedDisjunctIndexes();
+                    if (m_conceptsToAvoidByNode!=null)
+                        sortedDisjunctIndexes=moveAvoidedDisjunctsLast(groundDisjunction,sortedDisjunctIndexes);
                     DependencySet dependencySet=groundDisjunction.getDependencySet();
                     if (groundDisjunction.getNumberOfDisjuncts()>1) {
                         BranchingPoint branchingPoint=new DisjunctionBranchingPoint(this,groundDisjunction,sortedDisjunctIndexes);

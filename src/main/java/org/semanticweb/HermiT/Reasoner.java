@@ -711,14 +711,52 @@ public class Reasoner implements OWLReasoner {
                     m_configuration.reasonerProgressMonitor.reasonerTaskProgressChanged(completedSteps,steps);
                 if (!isConsistent)
                     m_instanceManager.setInconsistent();
-                else
+                else {
                     m_instanceManager.initializeKnowAndPossibleClassInstances(m_configuration.reasonerProgressMonitor,completedSteps,steps);
+                    settlePossibleClassInstances(tableau);
+                }
                 if (m_isConsistent==null)
                     m_isConsistent=Boolean.valueOf(isConsistent);
                 tableau.clearAdditionalDLOntology();
             }
             if (m_configuration.reasonerProgressMonitor!=null)
                 m_configuration.reasonerProgressMonitor.reasonerTaskStopped();
+        }
+    }
+    /**
+     * Settles possible class instances without testing them one by one, each on the whole ABox: with a
+     * model of the ABox that has as few of them as it can, and by testing the rest of the possible
+     * instances of each class together. Both are only a shortcut, and the order of the disjuncts in
+     * that model can make its search much longer than the one of the first model, e.g. in a W3C test
+     * case without individuals, so each stops after four times the iterations of the first model;
+     * the remaining possible instances are then tested one by one, as before.
+     */
+    protected void settlePossibleClassInstances(Tableau tableau) {
+        Map<Individual,Set<AtomicConcept>> possibleTypes=m_instanceManager.getPossibleTypes();
+        if (possibleTypes.isEmpty())
+            return;
+        tableau.setIterationLimit(4*tableau.getIterationsOfABoxModel()+10000);
+        try {
+            Map<Individual,org.semanticweb.HermiT.tableau.Node> nodesForIndividuals=new HashMap<>();
+            for (Individual individual : m_dlOntology.getAllIndividuals())
+                nodesForIndividuals.put(individual,null);
+            tableau.setConceptsToAvoid(possibleTypes);
+            boolean isSatisfiable;
+            try {
+                isSatisfiable=tableau.isSatisfiable(true,true,null,null,null,null,nodesForIndividuals,new ReasoningTaskDescription(false,"Tableau avoiding the possible class instances, for reading-off known and refuting possible ones."));
+            }
+            finally {
+                tableau.setConceptsToAvoid(null);
+            }
+            if (isSatisfiable)
+                m_instanceManager.useModelAvoidingPossibleTypes(nodesForIndividuals);
+            m_instanceManager.testPossibleInstancesTogether();
+        }
+        catch (Tableau.IterationLimitExceededException e) {
+            // the remaining possible instances are tested one by one
+        }
+        finally {
+            tableau.setIterationLimit(0);
         }
     }
     @Override

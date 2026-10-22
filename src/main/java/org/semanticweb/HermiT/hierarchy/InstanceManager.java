@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -47,6 +48,7 @@ import org.semanticweb.HermiT.model.Inequality;
 import org.semanticweb.HermiT.model.InverseRole;
 import org.semanticweb.HermiT.model.Role;
 import org.semanticweb.HermiT.monitor.TableauMonitor;
+import org.semanticweb.HermiT.tableau.DependencySet;
 import org.semanticweb.HermiT.tableau.ExtensionManager;
 import org.semanticweb.HermiT.tableau.ExtensionTable;
 import org.semanticweb.HermiT.tableau.InterruptFlag;
@@ -1480,7 +1482,8 @@ public class InstanceManager {
         Map<Individual,Node> nodesForIndividuals=new HashMap<>();
         for (Individual ind : m_individuals)
             nodesForIndividuals.put(ind,null);
-        boolean result = !m_reasoner.getTableau().isSatisfiable(true,false,null,Collections.singleton(Atom.create(atomicConcept,individual)),null,null,nodesForIndividuals,ReasoningTaskDescription.isInstanceOf(atomicConcept,individual));
+        // with a dummy dependency, what follows from the assumption doesn't look as if it held in every model
+        boolean result = !m_reasoner.getTableau().isSatisfiable(true,false,null,null,null,Collections.singleton(Atom.create(atomicConcept,individual)),nodesForIndividuals,ReasoningTaskDescription.isInstanceOf(atomicConcept,individual));
         if (m_tableauMonitor!=null) {
             if (result)
                 m_tableauMonitor.possibleInstanceIsInstance();
@@ -1494,9 +1497,12 @@ public class InstanceManager {
     /**
      * After a satisfiable test, the tableau is a model: a possible instance of a concept that
      * doesn't have the concept in its label there isn't an instance of it. As after a failed test,
-     * it is then a possible instance of the concept's parents. Testing every possible instance on
-     * its own took most of the time of realisation with many individuals: e.g. 310 tests of the
-     * whole ABox, 71 of them positive, for 100 pizzas linked to their toppings.
+     * it is then a possible instance of the concept's parents, or a known one if the parent holds
+     * for it in the model without depending on a choice. Testing every possible instance on its own
+     * took most of the time of realisation with many individuals: e.g. 310 tests of the whole ABox,
+     * 71 of them positive, for 100 pizzas linked to their toppings. The facts that a test assumes
+     * have to depend on the dummy branching point, so that what follows from them doesn't look as if
+     * it held in every model.
      *
      * @param nodesForIndividuals the nodes of the individuals in the model
      */
@@ -1521,12 +1527,114 @@ public class InstanceManager {
                         AtomicConceptElement parentElement=m_conceptToElement.computeIfAbsent(parentConcept,key->new AtomicConceptElement(null,null));
                         if (parentConcept.equals(m_topConcept))
                             parentElement.m_knownInstances.add(individual);
-                        else if (!parentElement.isKnown(individual) && parentElement.addPossible(individual))
+                        else if (parentElement.isKnown(individual))
+                            continue;
+                        else if (holdsInEveryModel(extensionManager,parentConcept,node)) {
+                            parentElement.m_possibleInstances.remove(individual);
+                            addKnownConceptInstance(parent,parentElement,individual);
+                        }
+                        else if (parentElement.addPossible(individual))
                             changed=true;
                     }
                 }
             }
         }
+    }
+    /**
+     * @return true if the concept holds for the node in the model without depending on a choice or
+     *         an assumption of the test, so that it holds in every model
+     */
+    protected static boolean holdsInEveryModel(ExtensionManager extensionManager,AtomicConcept concept,Node node) {
+        DependencySet dependencySet=extensionManager.getConceptAssertionDependencySet(concept,node.getCanonicalNode());
+        return dependencySet!=null && node.addCanonicalNodeDependencySet(dependencySet).isEmpty();
+    }
+    /**
+     * @return the possible types of each individual that has some, with the concepts equivalent to them
+     */
+    public Map<Individual,Set<AtomicConcept>> getPossibleTypes() {
+        Map<Individual,Set<AtomicConcept>> result=new HashMap<>();
+        if (!m_readingOffFoundPossibleConceptInstance)
+            return result;
+        for (Map.Entry<AtomicConcept,AtomicConceptElement> entry : m_conceptToElement.entrySet())
+            if (!entry.getKey().equals(m_topConcept) && entry.getValue().hasPossibles()) {
+                Set<AtomicConcept> concepts=m_currentConceptHierarchy.getNodeForElement(entry.getKey()).getEquivalentElements();
+                for (Individual individual : entry.getValue().getPossibleInstances())
+                    result.computeIfAbsent(individual,key->new HashSet<>()).addAll(concepts);
+            }
+        return result;
+    }
+    /**
+     * Uses a model of the ABox that has as few of the possible types as it can: a possible type that
+     * it doesn't have is refuted, and one it has without depending on a choice is known. Most choices
+     * that make an individual a possible instance can be made the other way; one that can't fails,
+     * and the type then holds in every model. With 100 pizzas linked to their toppings, this settled
+     * 169 of 261 possible types, all those of the classes that have a definition; the others were
+     * tested one by one, on the whole ABox each.
+     *
+     * @param nodesForIndividuals the nodes of the individuals in the model
+     */
+    public void useModelAvoidingPossibleTypes(Map<Individual,Node> nodesForIndividuals) {
+        ExtensionManager extensionManager=m_reasoner.getTableau().getExtensionManager();
+        for (Map.Entry<AtomicConcept,AtomicConceptElement> entry : new ArrayList<>(m_conceptToElement.entrySet())) {
+            AtomicConcept concept=entry.getKey();
+            AtomicConceptElement element=entry.getValue();
+            if (!element.hasPossibles() || concept.equals(m_topConcept))
+                continue;
+            HierarchyNode<AtomicConcept> hierarchyNode=m_currentConceptHierarchy.getNodeForElement(concept);
+            for (Individual individual : new ArrayList<>(element.getPossibleInstances())) {
+                Node node=nodesForIndividuals.get(individual);
+                if (node!=null && holdsInEveryModel(extensionManager,concept,node)) {
+                    element.m_possibleInstances.remove(individual);
+                    addKnownConceptInstance(hierarchyNode,element,individual);
+                }
+            }
+        }
+        refutePossibleInstances(nodesForIndividuals);
+    }
+    /**
+     * Tests the possible instances of each concept together: if the ABox has a model in which none of
+     * them is an instance, none is, and that model refutes other possible types too. Otherwise, the
+     * two halves are tested, down to two individuals; single ones are left to be tested on their own.
+     * The possible types that the model avoiding them (useModelAvoidingPossibleTypes) has, e.g.
+     * because a choice made for another individual leaves no other way, are rarely real types.
+     */
+    public void testPossibleInstancesTogether() {
+        boolean changed=true;
+        while (changed) {
+            changed=false;
+            for (Map.Entry<AtomicConcept,AtomicConceptElement> entry : new ArrayList<>(m_conceptToElement.entrySet())) {
+                AtomicConcept concept=entry.getKey();
+                AtomicConceptElement element=entry.getValue();
+                if (concept.equals(m_topConcept) || element.getPossibleInstances().size()<2)
+                    continue;
+                List<Individual> individuals=new ArrayList<>(element.getPossibleInstances());
+                individuals.sort(Comparator.comparing(Individual::getIRI));
+                if (testTogether(concept,element,individuals))
+                    changed=true;
+            }
+        }
+    }
+    /**
+     * @return true if some of the individuals are no longer possible instances
+     */
+    protected boolean testTogether(AtomicConcept concept,AtomicConceptElement element,List<Individual> individuals) {
+        individuals.removeIf(individual->!element.isPossible(individual));
+        if (individuals.size()<2)
+            return false;
+        Set<Atom> instanceAssertions=new HashSet<>();
+        for (Individual individual : individuals)
+            instanceAssertions.add(Atom.create(concept,individual));
+        Map<Individual,Node> nodesForIndividuals=new HashMap<>();
+        for (Individual individual : m_individuals)
+            nodesForIndividuals.put(individual,null);
+        if (m_reasoner.getTableau().isSatisfiable(true,false,null,null,null,instanceAssertions,nodesForIndividuals,new ReasoningTaskDescription(true,"possible instances of {0} together",concept))) {
+            refutePossibleInstances(nodesForIndividuals);
+            return true;
+        }
+        int half=individuals.size()/2;
+        boolean changed=testTogether(concept,element,new ArrayList<>(individuals.subList(0,half)));
+        changed|=testTogether(concept,element,new ArrayList<>(individuals.subList(half,individuals.size())));
+        return changed;
     }
     protected boolean isRoleInstance(Role role, Individual ind1, Individual ind2) {
         OWLDataFactory factory=m_reasoner.getDataFactory();
