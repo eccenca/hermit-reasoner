@@ -12,6 +12,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 
 - Ground disjunctions over individuals are processed newest first, so that the consistency check of individuals linked to each other no longer takes time quadratic in their number: 800 pizzas linked to their toppings took 62 seconds, now 1.1, and 20,000 take about a minute instead of hours. All ground disjunctions were processed oldest first, so a choice for one individual was only found to fail after the choices for all other individuals were made, and backjumping to it undid and redid them. The ground disjunctions with tree nodes are still processed oldest first, before the others: taking the newest first there would leave the labels of a node's ancestors incomplete, so that blocking wouldn't apply.
+- With nominals, tests start from a model of the ABox that is built once, instead of loading the whole ABox and making the choices for all individuals again for every test. A test whose clash depends on a choice of that model is done from scratch, as before. Classifying 100 pizzas linked to their toppings took 5 seconds, now 0.2.
+- Possible class instances are settled without testing each one on the whole ABox: a second model of the ABox tries the disjuncts that make an individual an instance of its possible types last, so that it refutes those that aren't types and shows those that hold in every model, and the possible instances that are left are tested together. Realising 100 pizzas linked to their toppings took 236 tests and 9 seconds, now 1 test and 0.2 seconds.
+- After backtracking, the search for existentials to expand no longer goes through all nodes; the consistency check of 20,000 linked pizzas took about a minute, now 18 seconds.
+- Merging a node prunes its descendants without going through all nodes created after it.
+- Together, consistency check, classification, realisation and the types of all individuals take 0.6 seconds for 100 linked pizzas (205 before), 2.8 for 800 (over 15 minutes before) and 2 minutes for 20,000; the same for wine and food is 6 to 7 times faster.
+
+### Added
+
+- The system properties `org.semanticweb.HermiT.verifyExistentials` and `org.semanticweb.HermiT.verifyABoxModel` check the search for existentials to expand and the tests on the model of the ABox against slower ways (see the README).
+
+### Fixed
+
+- An existential satisfied by a node other than a root node, the parent or a child could stay unsatisfied when that node was merged, pruned or blocked, since 1.4.6.519-eccenca.1, which can miss inferences. The search for existentials to expand started from the first node that may have some, and nothing made it go back to such a node; it now checks these nodes every time. The new verification found this in four tests of the suite, whose results were right; no wrong result is known.
 
 ## [1.4.6.519-eccenca.3] 2026-10-21
 

@@ -22,7 +22,11 @@ mvn package
 
 The test suite has 7 known failures and 1 known error. The failures are in `NormalizationTest`, which compares the normalized axioms as strings that OWLAPI 5 prints differently. The error is in `OWLLinkTest.testBobTests`, whose test file `11.owl` has an empty `owl:unionOf`, on which OWLAPI's RDF/XML parser throws an exception ([owlcs/owlapi#951](https://github.com/owlcs/owlapi/issues/951)). To build without running the tests, use `mvn package -DskipTests`.
 
-With the system property `org.semanticweb.HermiT.verifyBlocking=true`, every update of the blocking status is checked against a computation from scratch, which is slow; the test suite passes with it.
+Three system properties check the faster ways of this fork against slower ones, which makes HermiT slow; the test suite passes with all of them:
+
+- `org.semanticweb.HermiT.verifyBlocking=true`: every update of the blocking status is checked against a computation from scratch.
+- `org.semanticweb.HermiT.verifyExistentials=true`: every search for existentials to expand is checked against all nodes.
+- `org.semanticweb.HermiT.verifyABoxModel=true`: every test that starts from the model of the ABox is done from scratch too, and the results are compared.
 
 ## License
 
