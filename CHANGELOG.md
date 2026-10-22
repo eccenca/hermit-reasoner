@@ -7,6 +7,12 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- Ground disjunctions over individuals are processed newest first, so that the consistency check of individuals linked to each other no longer takes time quadratic in their number: 800 pizzas linked to their toppings took 62 seconds, now 1.1, and 20,000 take about a minute instead of hours. All ground disjunctions were processed oldest first, so a choice for one individual was only found to fail after the choices for all other individuals were made, and backjumping to it undid and redid them. The ground disjunctions with tree nodes are still processed oldest first, before the others: taking the newest first there would leave the labels of a node's ancestors incomplete, so that blocking wouldn't apply.
+
 ## [1.4.6.519-eccenca.3] 2026-10-21
 
 ### Changed
