@@ -316,6 +316,7 @@ public final class Node implements Serializable {
             assert m_unprocessedExistentials.isEmpty();
         }
         m_unprocessedExistentials.add(existentialConcept);
+        m_tableau.m_existentialExpansionStrategy.unprocessedExistentialsAdded(this);
     }
     protected void removeFromUnprocessedExistentials(ExistentialConcept existentialConcept) {
         assert !m_unprocessedExistentials.isEmpty();

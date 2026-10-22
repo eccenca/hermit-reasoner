@@ -85,6 +85,7 @@ public class IndividualReuseStrategy extends AbstractExpansionStrategy implement
     }
     @Override
     public void branchingPointPushed() {
+        super.branchingPointPushed();
         int start=m_tableau.getCurrentBranchingPoint().getLevel();
         int requiredSize=start+1;
         if (requiredSize>m_indicesByBranchingPoint.length) {
