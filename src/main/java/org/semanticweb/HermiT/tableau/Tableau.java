@@ -95,6 +95,27 @@ public final class Tableau implements Serializable {
     protected GroundDisjunction m_firstGroundDisjunction;
     protected GroundDisjunction m_firstUnprocessedGroundDisjunction;
     protected GroundDisjunction m_firstUnprocessedRootGroundDisjunction;
+    /**
+     * With nominals, every test loads the whole ABox, so that every test made the choices for all
+     * individuals again: with many linked individuals, classification and realisation took time
+     * quadratic in their number. A test now starts from a model of the ABox that is built once, by
+     * adding its facts behind a branching point above the choices of that model, and backtracking to
+     * that branching point undoes the test. If a clash of the test depends on a choice of the model,
+     * the test can't backtrack to it, and it is done from scratch instead.
+     */
+    protected int m_aboxModelLevel=-1;
+    protected boolean m_aboxModelInconsistent;
+    protected boolean m_aboxModelDeterministic;
+    protected Map<Term,Node> m_aboxModelTermsToNodes;
+    /**
+     * After a test that was done from scratch, the model of the ABox has to be built again; the
+     * number of tests done from scratch right away doubles with every such test in a row, so that
+     * tests that are mostly done from scratch (e.g. instance tests) don't build it every time.
+     */
+    protected int m_testsFromScratch;
+    protected int m_nextTestsFromScratch=1;
+    /** if true, every test on the model of the ABox is done from scratch too, and the results are compared */
+    protected static final boolean VERIFY_ABOX_MODEL=Boolean.getBoolean("org.semanticweb.HermiT.verifyABoxModel");
 
     /**
      * @param interruptFlag interruptFlag
@@ -266,6 +287,7 @@ public final class Tableau implements Serializable {
         m_existentialExpansionStrategy.clear();
         m_datatypeManager.clear();
         m_existentialConceptsBuffers.clear();
+        m_aboxModelLevel=-1;
         if (m_tableauMonitor!=null)
             m_tableauMonitor.tableauCleared();
     }
@@ -367,6 +389,30 @@ public final class Tableau implements Serializable {
     public boolean isSatisfiable(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals,ReasoningTaskDescription reasoningTaskDescription) {
         if (m_tableauMonitor!=null)
             m_tableauMonitor.isSatisfiableStarted(reasoningTaskDescription);
+        Boolean resultOnABoxModel=null;
+        Map<Term,Node> originalTermsToNodes=null;
+        if (canUseABoxModel(loadPermanentABox)) {
+            originalTermsToNodes=new HashMap<>(termsToNodes);
+            resultOnABoxModel=isSatisfiableOnABoxModel(perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+        }
+        boolean result;
+        if (resultOnABoxModel!=null && !VERIFY_ABOX_MODEL)
+            result=resultOnABoxModel.booleanValue();
+        else {
+            if (originalTermsToNodes!=null) {
+                // the nodes of the test on the model of the ABox are no longer valid
+                termsToNodes.clear();
+                termsToNodes.putAll(originalTermsToNodes);
+            }
+            result=isSatisfiableFromScratch(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+            if (resultOnABoxModel!=null && resultOnABoxModel.booleanValue()!=result)
+                throw new IllegalStateException("The test "+reasoningTaskDescription+" gave "+resultOnABoxModel+" on the model of the ABox and "+result+" from scratch.");
+        }
+        if (m_tableauMonitor!=null)
+            m_tableauMonitor.isSatisfiableFinished(reasoningTaskDescription,result);
+        return result;
+    }
+    protected boolean isSatisfiableFromScratch(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
         clear();
         if (loadPermanentABox) {
             for (Atom atom : m_permanentDLOntology.getPositiveFacts())
@@ -409,10 +455,118 @@ public final class Tableau implements Serializable {
         // Ensure that at least one individual exists.
         if (m_firstTableauNode==null)
             createNewNINode(m_dependencySetFactory.emptySet());
-        boolean result=runCalculus();
-        if (m_tableauMonitor!=null)
-            m_tableauMonitor.isSatisfiableFinished(reasoningTaskDescription,result);
-        return result;
+        return runCalculus();
+    }
+    protected boolean canUseABoxModel(boolean loadPermanentABox) {
+        if (!loadPermanentABox || m_aboxModelInconsistent || m_additionalDLOntology!=null || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
+            return false;
+        if (m_testsFromScratch>0) {
+            m_testsFromScratch--;
+            return false;
+        }
+        return true;
+    }
+    /**
+     * @return the result of the test on the model of the ABox, or null if it has to be done from scratch
+     */
+    protected Boolean isSatisfiableOnABoxModel(Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
+        try {
+            if (m_aboxModelLevel<0 && !buildABoxModel())
+                return null;
+            // undoes the previous test, which is kept until now so that its model can be read
+            backtrackTo(m_aboxModelLevel);
+            m_isCurrentModelDeterministic=m_aboxModelDeterministic;
+            termsToNodes.putAll(m_aboxModelTermsToNodes);
+            if (perTestPositiveFactsNoDependency!=null)
+                for (Atom atom : perTestPositiveFactsNoDependency)
+                    loadFactOnABoxModel(termsToNodes,atom,m_dependencySetFactory.emptySet(),true);
+            if (perTestNegativeFactsNoDependency!=null)
+                for (Atom atom : perTestNegativeFactsNoDependency)
+                    loadFactOnABoxModel(termsToNodes,atom,m_dependencySetFactory.emptySet(),false);
+            // as from scratch, these facts depend on the lowest branching point, which can't be backtracked
+            DependencySet dummyDependencySet=m_dependencySetFactory.addBranchingPoint(m_dependencySetFactory.emptySet(),0);
+            if (perTestPositiveFactsDummyDependency!=null)
+                for (Atom atom : perTestPositiveFactsDummyDependency)
+                    loadFactOnABoxModel(termsToNodes,atom,dummyDependencySet,true);
+            if (perTestNegativeFactsDummyDependency!=null)
+                for (Atom atom : perTestNegativeFactsDummyDependency)
+                    loadFactOnABoxModel(termsToNodes,atom,dummyDependencySet,false);
+            if (nodesForIndividuals!=null)
+                for (Map.Entry<Individual,Node> entry : nodesForIndividuals.entrySet()) {
+                    if (termsToNodes.get(entry.getKey())==null) {
+                        Atom topAssertion=Atom.create(AtomicConcept.THING, entry.getKey());
+                        loadPositiveFact(termsToNodes,topAssertion,m_dependencySetFactory.emptySet());
+                    }
+                    entry.setValue(termsToNodes.get(entry.getKey()));
+                }
+            boolean result=runCalculus();
+            if (!result && dependsOnABoxModelChoices(m_extensionManager.getClashDependencySet())) {
+                m_testsFromScratch=m_nextTestsFromScratch;
+                m_nextTestsFromScratch=Math.min(2*m_nextTestsFromScratch,1024);
+                return null;
+            }
+            m_nextTestsFromScratch=1;
+            return Boolean.valueOf(result);
+        }
+        catch (RuntimeException|Error e) {
+            m_aboxModelLevel=-1;
+            throw e;
+        }
+    }
+    /**
+     * Loads a fact of a test on the model of the ABox, in which the node of an individual may have
+     * been merged into another one: the fact then also depends on the merge, as it would if it had
+     * been loaded before the merge.
+     */
+    protected void loadFactOnABoxModel(Map<Term,Node> termsToNodes,Atom atom,DependencySet dependencySet,boolean positive) {
+        DependencySet factDependencySet=dependencySet;
+        for (int argumentIndex=0;argumentIndex<atom.getArity();argumentIndex++) {
+            Term term=atom.getArgument(argumentIndex);
+            getNodeForTerm(termsToNodes,term,dependencySet);
+            factDependencySet=termsToNodes.get(term).addCanonicalNodeDependencySet(factDependencySet);
+        }
+        if (positive)
+            loadPositiveFact(termsToNodes,atom,factDependencySet);
+        else
+            loadNegativeFact(termsToNodes,atom,factDependencySet);
+    }
+    /**
+     * Builds a model of the ABox and puts a branching point above it, from which tests start.
+     *
+     * @return false if the ABox is inconsistent
+     */
+    protected boolean buildABoxModel() {
+        clear();
+        Map<Term,Node> termsToNodes=new HashMap<>();
+        for (Atom atom : m_permanentDLOntology.getPositiveFacts())
+            loadPositiveFact(termsToNodes,atom,m_dependencySetFactory.emptySet());
+        for (Atom atom : m_permanentDLOntology.getNegativeFacts())
+            loadNegativeFact(termsToNodes,atom,m_dependencySetFactory.emptySet());
+        // the branching point for the facts of tests that depend on one
+        m_branchingPoints[0]=new BranchingPoint(this);
+        m_currentBranchingPoint++;
+        m_nonbacktrackableBranchingPoint=m_currentBranchingPoint;
+        if (m_firstTableauNode==null)
+            createNewNINode(m_dependencySetFactory.emptySet());
+        if (!runCalculus()) {
+            m_aboxModelInconsistent=true;
+            return false;
+        }
+        m_aboxModelDeterministic=m_isCurrentModelDeterministic;
+        pushBranchingPoint(new BranchingPoint(this));
+        m_aboxModelLevel=m_currentBranchingPoint;
+        m_nonbacktrackableBranchingPoint=m_aboxModelLevel;
+        m_aboxModelTermsToNodes=termsToNodes;
+        return true;
+    }
+    /**
+     * @return true if the dependency set contains a choice of the model of the ABox
+     */
+    protected boolean dependsOnABoxModelChoices(DependencySet dependencySet) {
+        for (PermanentDependencySet set=(PermanentDependencySet)dependencySet;set.m_branchingPoint!=-1;set=set.m_rest)
+            if (set.m_branchingPoint>0 && set.m_branchingPoint<m_aboxModelLevel)
+                return true;
+        return false;
     }
     protected void loadPositiveFact(Map<Term,Node> termsToNodes,Atom atom,DependencySet dependencySet) {
         DLPredicate dlPredicate=atom.getDLPredicate();
