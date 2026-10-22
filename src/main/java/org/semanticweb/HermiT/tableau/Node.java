@@ -41,6 +41,9 @@ public final class Node implements Serializable {
     protected int m_nodeID;
     protected NodeState m_nodeState;
     protected Node m_parent;
+    /** the newest child, and the child of the parent created before this one */
+    protected Node m_lastChild;
+    protected Node m_previousSibling;
     protected NodeType m_nodeType;
     protected int m_treeDepth;
     protected int m_numberOfPositiveAtomicConcepts;
@@ -77,6 +80,13 @@ public final class Node implements Serializable {
         m_nodeID=nodeID;
         m_nodeState=NodeState.ACTIVE;
         m_parent=parent;
+        m_lastChild=null;
+        if (parent!=null) {
+            m_previousSibling=parent.m_lastChild;
+            parent.m_lastChild=this;
+        }
+        else
+            m_previousSibling=null;
         m_nodeType=nodeType;
         m_treeDepth=treeDepth;
         m_numberOfPositiveAtomicConcepts=0;
@@ -95,7 +105,14 @@ public final class Node implements Serializable {
     protected void destroy() {
         m_nodeID=-1;
         m_nodeState=null;
+        // nodes are destroyed in the reverse order of their creation, so this is the newest child
+        if (m_parent!=null) {
+            assert m_parent.m_lastChild==this;
+            m_parent.m_lastChild=m_previousSibling;
+        }
         m_parent=null;
+        m_previousSibling=null;
+        m_lastChild=null;
         m_nodeType=null;
         if (m_unprocessedExistentials!=NO_EXISTENTIALS) {
             m_unprocessedExistentials.clear();

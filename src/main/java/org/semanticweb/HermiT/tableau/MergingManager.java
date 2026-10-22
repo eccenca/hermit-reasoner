@@ -18,6 +18,9 @@
 package org.semanticweb.HermiT.tableau;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 import org.semanticweb.HermiT.model.DescriptionGraph;
 import org.semanticweb.HermiT.monitor.TableauMonitor;
@@ -38,6 +41,8 @@ public final class MergingManager implements Serializable {
     protected final Object[] m_binaryAuxiliaryTuple;
     protected final Object[] m_ternaryAuxiliaryTuple;
     protected final UnionDependencySet m_binaryUnionDependencySet;
+    protected static final Comparator<Node> NODE_ORDER=Comparator.comparingInt(Node::getNodeID);
+    protected final List<Node> m_descendants=new ArrayList<>();
 
     /**
      * @param tableau tableau for this manager
@@ -123,19 +128,24 @@ public final class MergingManager implements Serializable {
             }
             if (m_tableauMonitor!=null)
                 m_tableauMonitor.mergeStarted(mergeFrom,mergeInto);
-            // Now prune the mergeFrom node. We go through all subsequent nodes
-            // (all successors of mergeFrom come after mergeFrom)
-            // and delete them it their parent is not in tableau or if it is the
-            // mergeFrom node.
-            Node node=mergeFrom;
-            while (node!=null) {
-                if (node.isActive() && node.m_parent!=null && (!node.m_parent.isActive() || node.m_parent==mergeFrom)) {
-                    if (m_tableauMonitor!=null)
-                        m_tableauMonitor.nodePruned(node);
-                    m_tableau.pruneNode(node);
-                }
-                node=node.getNextTableauNode();
+            // Now prune the active descendants of the mergeFrom node, in the order of the tableau.
+            // Going through all nodes after mergeFrom took most of the time with many individuals:
+            // a merge of a named node went through almost the whole tableau.
+            m_descendants.clear();
+            for (Node child=mergeFrom.m_lastChild;child!=null;child=child.m_previousSibling)
+                if (child.isActive())
+                    m_descendants.add(child);
+            for (int index=0;index<m_descendants.size();index++)
+                for (Node child=m_descendants.get(index).m_lastChild;child!=null;child=child.m_previousSibling)
+                    if (child.isActive())
+                        m_descendants.add(child);
+            m_descendants.sort(NODE_ORDER);
+            for (Node node : m_descendants) {
+                if (m_tableauMonitor!=null)
+                    m_tableauMonitor.nodePruned(node);
+                m_tableau.pruneNode(node);
             }
+            m_descendants.clear();
             m_binaryUnionDependencySet.m_dependencySets[1]=dependencySet;
             // Copy all unary assertions
             m_binaryAuxiliaryTuple[1]=mergeInto;
