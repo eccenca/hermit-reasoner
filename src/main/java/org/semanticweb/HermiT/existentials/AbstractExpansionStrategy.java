@@ -21,6 +21,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -78,6 +79,13 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      */
     protected final TreeSet<Node> m_nodesWithExistentials=new TreeSet<>(NodeOrder.INSTANCE);
     /**
+     * The nodes with an existential that is satisfied by a node other than a root node, the parent
+     * or a child. It stops being satisfied when that node is merged, pruned or blocked, without
+     * anything changing at this node, so every search checks these nodes. The search from the first
+     * node to expand missed them, so that a model could be found with an existential not satisfied.
+     */
+    protected final TreeSet<Node> m_nodesWithCurrentlySatisfiedExistentials=new TreeSet<>(NodeOrder.INSTANCE);
+    /**
      * The first node to expand and whether to search from the first node, when each branching
      * point was pushed, for backtracking to it. Searching from the first node after backtracking
      * went through all nodes, after every backtracking: with 20,000 linked individuals, that took
@@ -134,6 +142,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_firstNodeToExpand=null;
         m_expandFromFirstNode=true;
         m_nodesWithExistentials.clear();
+        m_nodesWithCurrentlySatisfiedExistentials.clear();
         m_processedExistentials.clear();
         m_ternaryExtensionTableSearch01Bound.clear();
         m_ternaryExtensionTableSearch02Bound.clear();
@@ -156,6 +165,17 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
             node=m_nodesWithExistentials.isEmpty() ? null : m_nodesWithExistentials.first();
         }
         else {
+            for (Iterator<Node> iterator=m_nodesWithCurrentlySatisfiedExistentials.iterator();iterator.hasNext();) {
+                Node satisfiedNode=iterator.next();
+                if (!satisfiedNode.isActive() || !satisfiedNode.hasUnprocessedExistentials())
+                    iterator.remove();
+                else if (!satisfiedNode.isBlocked() && hasExistentialToExpand(satisfiedNode)) {
+                    // the search goes through the nodes after it too
+                    m_nodesWithExistentials.add(satisfiedNode);
+                    updateFirstNodeToExpand(satisfiedNode);
+                    break;
+                }
+            }
             node=(m_firstNodeToExpand==null ? null : m_nodesWithExistentials.ceiling(m_firstNodeToExpand));
             if (VERIFY)
                 verifyFirstNodeToExpand(node);
@@ -164,6 +184,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
             if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials()) {
+                m_nodesWithCurrentlySatisfiedExistentials.remove(node);
                 // The node's set of unprocessed existentials may be changed during operation, so make a local copy to loop over.
                 m_processedExistentials.clear();
                 m_processedExistentials.addAll(node.getUnprocessedExistentials());
@@ -182,7 +203,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
                                 monitor.existentialSatisfied(existentialConcept,node);
                             break;
                         case CURRENTLY_SATISFIED: // satisfied until the NN/NI rule is applied and after which the existential might no longer be satisfied
-                            // do nothing
+                            m_nodesWithCurrentlySatisfiedExistentials.add(node);
                             if (monitor!=null)
                                 monitor.existentialSatisfied(existentialConcept,node);
                             break;
@@ -314,6 +335,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         if (m_firstNodeToExpand==node)
             m_firstNodeToExpand=null;
         m_nodesWithExistentials.remove(node);
+        m_nodesWithCurrentlySatisfiedExistentials.remove(node);
     }
     @Override
     public void branchingPointPushed() {
