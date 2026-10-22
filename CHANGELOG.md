@@ -16,11 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Possible class instances are settled without testing each one on the whole ABox: models of the ABox that try the disjuncts that make an individual an instance of its possible types, or of the types above them, last refute those that aren't types and show those that hold in every model, and the possible instances that are left are tested together. Realising 100 pizzas linked to their toppings took 236 tests and 9 seconds, now 1 test and 0.2 seconds.
 - After backtracking, the search for existentials to expand no longer goes through all nodes; the consistency check of 20,000 linked pizzas took about a minute, now 18 seconds.
 - Merging a node prunes its descendants without going through all nodes created after it.
-- Together, consistency check, classification, realisation and the types of all individuals take 0.6 seconds for 100 linked pizzas (205 before), 2.3 for 800 (over 15 minutes before) and 2 minutes for 20,000; the same for wine and food is 6 to 7 times faster. eccenca-reasoner's reason command (subclasses and class assertions) on 20,000 linked pizzas, which didn't finish in 30 minutes, takes 4 minutes and gives the same output as JFact.
+- Together, consistency check, classification, realisation and the types of all individuals take 0.6 seconds for 100 linked pizzas (205 before), 2.3 for 800 (over 15 minutes before) and 2 minutes for 20,000 (all of that together, not the consistency check alone); the same for wine and food is 6 to 7 times faster. eccenca-reasoner's reason command (subclasses and class assertions) on 20,000 linked pizzas, which didn't finish in 30 minutes, takes 4 minutes and gives the same output as JFact.
 
 ### Added
 
-- The system properties `org.semanticweb.HermiT.verifyExistentials` and `org.semanticweb.HermiT.verifyABoxModel` check the search for existentials to expand and the tests on the model of the ABox against slower ways (see the README).
+- The system properties `org.semanticweb.HermiT.verifyExistentials` and `org.semanticweb.HermiT.verifyABoxModel` check the search for existentials to expand and the tests on the model of the ABox against slower ways (see "Building" in the README).
 
 ### Fixed
 
