@@ -30,6 +30,7 @@ public class BranchingPoint implements Serializable {
     protected final Node m_lastMergedOrPrunedNode;
     protected final GroundDisjunction m_firstGroundDisjunction;
     protected final GroundDisjunction m_firstUnprocessedGroundDisjunction;
+    protected final GroundDisjunction m_firstUnprocessedRootGroundDisjunction;
 
     /**
      * @param tableau tableau
@@ -40,6 +41,7 @@ public class BranchingPoint implements Serializable {
         m_lastMergedOrPrunedNode=tableau.m_lastMergedOrPrunedNode;
         m_firstGroundDisjunction=tableau.m_firstGroundDisjunction;
         m_firstUnprocessedGroundDisjunction=tableau.m_firstUnprocessedGroundDisjunction;
+        m_firstUnprocessedRootGroundDisjunction=tableau.m_firstUnprocessedRootGroundDisjunction;
     }
     /**
      * @return level

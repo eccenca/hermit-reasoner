@@ -33,6 +33,8 @@ public final class GroundDisjunction implements Serializable {
     protected PermanentDependencySet m_dependencySet;
     protected GroundDisjunction m_previousGroundDisjunction;
     protected GroundDisjunction m_nextGroundDisjunction;
+    protected final boolean m_overRootNodes;
+    protected GroundDisjunction m_nextUnprocessedRootGroundDisjunction;
 
     /**
      * @param tableau tableau
@@ -45,6 +47,10 @@ public final class GroundDisjunction implements Serializable {
         m_groundDisjunctionHeader=groundDisjunctionHeader;
         m_arguments=arguments;
         m_isCore=isCore;
+        boolean overRootNodes=true;
+        for (Node argument : arguments)
+            overRootNodes&=argument.isRootNode();
+        m_overRootNodes=overRootNodes;
         m_dependencySet=tableau.m_dependencySetFactory.getPermanent(dependencySet);
         tableau.m_dependencySetFactory.addUsage(m_dependencySet);
     }
@@ -59,6 +65,18 @@ public final class GroundDisjunction implements Serializable {
      */
     public GroundDisjunction getNextGroundDisjunction() {
         return m_nextGroundDisjunction;
+    }
+    /**
+     * @return true if all arguments were root nodes when the ground disjunction was derived
+     */
+    public boolean isOverRootNodes() {
+        return m_overRootNodes;
+    }
+    /**
+     * @return the unprocessed ground disjunction over root nodes that was derived before this one
+     */
+    public GroundDisjunction getNextUnprocessedRootGroundDisjunction() {
+        return m_nextUnprocessedRootGroundDisjunction;
     }
     /**
      * @param tableau tableau

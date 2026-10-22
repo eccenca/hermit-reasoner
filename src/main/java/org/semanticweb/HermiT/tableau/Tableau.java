@@ -94,6 +94,7 @@ public final class Tableau implements Serializable {
     protected Node m_lastMergedOrPrunedNode;
     protected GroundDisjunction m_firstGroundDisjunction;
     protected GroundDisjunction m_firstUnprocessedGroundDisjunction;
+    protected GroundDisjunction m_firstUnprocessedRootGroundDisjunction;
 
     /**
      * @param interruptFlag interruptFlag
@@ -247,6 +248,7 @@ public final class Tableau implements Serializable {
         m_lastMergedOrPrunedNode=null;
         m_firstGroundDisjunction=null;
         m_firstUnprocessedGroundDisjunction=null;
+        m_firstUnprocessedRootGroundDisjunction=null;
         m_branchingPoints=new BranchingPoint[2];
         m_currentBranchingPoint=-1;
         m_nonbacktrackableBranchingPoint=-1;
@@ -533,11 +535,10 @@ public final class Tableau implements Serializable {
             if (m_existentialExpansionStrategy.expandExistentials(false))
                 return true;
         if (!m_extensionManager.containsClash()) {
-            while (m_firstUnprocessedGroundDisjunction!=null) {
-                GroundDisjunction groundDisjunction=m_firstUnprocessedGroundDisjunction;
+            GroundDisjunction groundDisjunction;
+            while ((groundDisjunction=nextUnprocessedGroundDisjunction())!=null) {
                 if (m_tableauMonitor!=null)
                     m_tableauMonitor.processGroundDisjunctionStarted(groundDisjunction);
-                m_firstUnprocessedGroundDisjunction=groundDisjunction.m_previousGroundDisjunction;
                 if (!groundDisjunction.isPruned() && !groundDisjunction.isSatisfied(this)) {
                     int[] sortedDisjunctIndexes=groundDisjunction.getGroundDisjunctionHeader().getSortedDisjunctIndexes();
                     DependencySet dependencySet=groundDisjunction.getDependencySet();
@@ -608,6 +609,10 @@ public final class Tableau implements Serializable {
         m_firstGroundDisjunction=groundDisjunction;
         if (m_firstUnprocessedGroundDisjunction==null)
             m_firstUnprocessedGroundDisjunction=groundDisjunction;
+        if (groundDisjunction.m_overRootNodes) {
+            groundDisjunction.m_nextUnprocessedRootGroundDisjunction=m_firstUnprocessedRootGroundDisjunction;
+            m_firstUnprocessedRootGroundDisjunction=groundDisjunction;
+        }
         if (m_tableauMonitor!=null)
             m_tableauMonitor.groundDisjunctionDerived(groundDisjunction);
     }
@@ -616,6 +621,39 @@ public final class Tableau implements Serializable {
      */
     public GroundDisjunction getFirstUnprocessedGroundDisjunction() {
         return m_firstUnprocessedGroundDisjunction;
+    }
+    /**
+     * @return the newest unprocessed ground disjunction over root nodes only
+     */
+    public GroundDisjunction getFirstUnprocessedRootGroundDisjunction() {
+        return m_firstUnprocessedRootGroundDisjunction;
+    }
+    /**
+     * Removes the next ground disjunction to process from the unprocessed ones and returns it. The ground
+     * disjunctions with a tree node come first, in the order they were derived, as all of them did before:
+     * taking the newest first would process those of the descendants of a node before those of its
+     * ancestors, whose labels would stay incomplete, so that pairwise blocking wouldn't apply and the tree
+     * could grow very large. The ground disjunctions over root nodes only come next, the newest first: a
+     * choice for an individual is then followed by the choices it leads to, so that a clash caused by it is
+     * found before the choices for other individuals are made, which backjumping to it would undo. Taken
+     * oldest first, the choices for all individuals were made before any of the choices they led to, and
+     * the number of branching points could grow quadratically with the number of individuals.
+     *
+     * @return the ground disjunction to process next, or null if there is none
+     */
+    protected GroundDisjunction nextUnprocessedGroundDisjunction() {
+        GroundDisjunction groundDisjunction=m_firstUnprocessedGroundDisjunction;
+        while (groundDisjunction!=null && groundDisjunction.m_overRootNodes)
+            groundDisjunction=groundDisjunction.m_previousGroundDisjunction;
+        if (groundDisjunction!=null) {
+            m_firstUnprocessedGroundDisjunction=groundDisjunction.m_previousGroundDisjunction;
+            return groundDisjunction;
+        }
+        m_firstUnprocessedGroundDisjunction=null;
+        groundDisjunction=m_firstUnprocessedRootGroundDisjunction;
+        if (groundDisjunction!=null)
+            m_firstUnprocessedRootGroundDisjunction=groundDisjunction.m_nextUnprocessedRootGroundDisjunction;
+        return groundDisjunction;
     }
     /**
      * Add a branching point in case we need to backtrack to this state.
@@ -656,6 +694,7 @@ public final class Tableau implements Serializable {
         m_currentBranchingPoint=newCurrentBrancingPoint;
         // backtrack processed ground disjunctions
         m_firstUnprocessedGroundDisjunction=branchingPoint.m_firstUnprocessedGroundDisjunction;
+        m_firstUnprocessedRootGroundDisjunction=branchingPoint.m_firstUnprocessedRootGroundDisjunction;
         // backtrack added ground disjunctions
         GroundDisjunction firstGroundDisjunctionShouldBe=branchingPoint.m_firstGroundDisjunction;
         while (m_firstGroundDisjunction!=firstGroundDisjunctionShouldBe) {

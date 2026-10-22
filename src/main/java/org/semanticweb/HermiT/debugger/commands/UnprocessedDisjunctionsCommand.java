@@ -52,8 +52,15 @@ public class UnprocessedDisjunctionsCommand extends AbstractCommand {
         PrintWriter writer=new PrintWriter(buffer);
         writer.println("Unprocessed ground disjunctions");
         writer.println("===========================================");
-        GroundDisjunction groundDisjunction=m_debugger.getTableau().getFirstUnprocessedGroundDisjunction();
+        GroundDisjunction groundDisjunction=m_debugger.getTableau().getFirstUnprocessedRootGroundDisjunction();
+        boolean overRootNodes=groundDisjunction!=null;
+        if (!overRootNodes)
+            groundDisjunction=m_debugger.getTableau().getFirstUnprocessedGroundDisjunction();
         while (groundDisjunction!=null) {
+            if (!overRootNodes && groundDisjunction.isOverRootNodes()) {
+                groundDisjunction=groundDisjunction.getPreviousGroundDisjunction();
+                continue;
+            }
             for (int disjunctIndex=0;disjunctIndex<groundDisjunction.getNumberOfDisjuncts();disjunctIndex++) {
                 if (disjunctIndex!=0)
                     writer.print(" v ");
@@ -75,7 +82,15 @@ public class UnprocessedDisjunctionsCommand extends AbstractCommand {
                 }
             }
             writer.println();
-            groundDisjunction=groundDisjunction.getPreviousGroundDisjunction();
+            if (overRootNodes) {
+                groundDisjunction=groundDisjunction.getNextUnprocessedRootGroundDisjunction();
+                if (groundDisjunction==null) {
+                    overRootNodes=false;
+                    groundDisjunction=m_debugger.getTableau().getFirstUnprocessedGroundDisjunction();
+                }
+            }
+            else
+                groundDisjunction=groundDisjunction.getPreviousGroundDisjunction();
         }
         writer.flush();
         showTextInWindow(buffer.toString(),"Unprocessed ground disjunctions");
