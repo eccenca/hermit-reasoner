@@ -1549,7 +1549,10 @@ public class InstanceManager {
         return dependencySet!=null && node.addCanonicalNodeDependencySet(dependencySet).isEmpty();
     }
     /**
-     * @return the possible types of each individual that has some, with the concepts equivalent to them
+     * @return the possible types of each individual that has some, with the concepts above and
+     *         equivalent to them: the choice that leads to a possible type can be one of a concept
+     *         above it, e.g. a pizza that is non-vegetarian has a meat or fish topping, and is then a
+     *         meaty pizza if it is a meat topping
      */
     public Map<Individual,Set<AtomicConcept>> getPossibleTypes() {
         Map<Individual,Set<AtomicConcept>> result=new HashMap<>();
@@ -1557,7 +1560,10 @@ public class InstanceManager {
             return result;
         for (Map.Entry<AtomicConcept,AtomicConceptElement> entry : m_conceptToElement.entrySet())
             if (!entry.getKey().equals(m_topConcept) && entry.getValue().hasPossibles()) {
-                Set<AtomicConcept> concepts=m_currentConceptHierarchy.getNodeForElement(entry.getKey()).getEquivalentElements();
+                Set<AtomicConcept> concepts=new HashSet<>();
+                for (HierarchyNode<AtomicConcept> node : m_currentConceptHierarchy.getNodeForElement(entry.getKey()).getAncestorNodes())
+                    if (!node.getRepresentative().equals(m_topConcept))
+                        concepts.addAll(node.getEquivalentElements());
                 for (Individual individual : entry.getValue().getPossibleInstances())
                     result.computeIfAbsent(individual,key->new HashSet<>()).addAll(concepts);
             }
@@ -1583,9 +1589,23 @@ public class InstanceManager {
             HierarchyNode<AtomicConcept> hierarchyNode=m_currentConceptHierarchy.getNodeForElement(concept);
             for (Individual individual : new ArrayList<>(element.getPossibleInstances())) {
                 Node node=nodesForIndividuals.get(individual);
-                if (node!=null && holdsInEveryModel(extensionManager,concept,node)) {
+                if (node==null)
+                    continue;
+                if (holdsInEveryModel(extensionManager,concept,node)) {
                     element.m_possibleInstances.remove(individual);
                     addKnownConceptInstance(hierarchyNode,element,individual);
+                    continue;
+                }
+                // a concept above it may hold in every model, e.g. a pizza with a meat topping is
+                // non-vegetarian, but a meaty pizza only possibly; it stays known if the possible type
+                // is refuted, and isn't tested then
+                for (HierarchyNode<AtomicConcept> ancestorNode : hierarchyNode.getAncestorNodes()) {
+                    AtomicConcept ancestor=ancestorNode.getRepresentative();
+                    if (ancestorNode==hierarchyNode || ancestor.equals(m_topConcept))
+                        continue;
+                    AtomicConceptElement ancestorElement=m_conceptToElement.computeIfAbsent(ancestor,key->new AtomicConceptElement(null,null));
+                    if (!ancestorElement.isKnown(individual) && holdsInEveryModel(extensionManager,ancestor,node))
+                        addKnownConceptInstance(ancestorNode,ancestorElement,individual);
                 }
             }
         }
@@ -1595,6 +1615,8 @@ public class InstanceManager {
      * Tests the possible instances of each concept together: if the ABox has a model in which none of
      * them is an instance, none is, and that model refutes other possible types too. Otherwise, the
      * two halves are tested, down to two individuals; single ones are left to be tested on their own.
+     * If neither half has such a model either, most of the individuals are likely instances, and
+     * halving further would take more tests than testing them one by one, so they are left too.
      * The possible types that the model avoiding them (useModelAvoidingPossibleTypes) has, e.g.
      * because a choice made for another individual leaves no other way, are rarely real types.
      */
@@ -1618,6 +1640,28 @@ public class InstanceManager {
      * @return true if some of the individuals are no longer possible instances
      */
     protected boolean testTogether(AtomicConcept concept,AtomicConceptElement element,List<Individual> individuals) {
+        if (testTogetherOnce(concept,element,individuals))
+            return true;
+        if (individuals.size()<2)
+            return false;
+        int half=individuals.size()/2;
+        List<Individual> firstHalf=new ArrayList<>(individuals.subList(0,half));
+        List<Individual> secondHalf=new ArrayList<>(individuals.subList(half,individuals.size()));
+        if (testTogetherOnce(concept,element,firstHalf)) {
+            testTogether(concept,element,secondHalf);
+            return true;
+        }
+        if (testTogetherOnce(concept,element,secondHalf)) {
+            testTogether(concept,element,firstHalf);
+            return true;
+        }
+        return false;
+    }
+    /**
+     * @return true if the ABox has a model in which none of the individuals that are still possible
+     *         instances is an instance, which then refutes them
+     */
+    protected boolean testTogetherOnce(AtomicConcept concept,AtomicConceptElement element,List<Individual> individuals) {
         individuals.removeIf(individual->!element.isPossible(individual));
         if (individuals.size()<2)
             return false;
@@ -1631,10 +1675,7 @@ public class InstanceManager {
             refutePossibleInstances(nodesForIndividuals);
             return true;
         }
-        int half=individuals.size()/2;
-        boolean changed=testTogether(concept,element,new ArrayList<>(individuals.subList(0,half)));
-        changed|=testTogether(concept,element,new ArrayList<>(individuals.subList(half,individuals.size())));
-        return changed;
+        return false;
     }
     protected boolean isRoleInstance(Role role, Individual ind1, Individual ind2) {
         OWLDataFactory factory=m_reasoner.getDataFactory();

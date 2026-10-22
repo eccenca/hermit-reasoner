@@ -737,19 +737,28 @@ public class Reasoner implements OWLReasoner {
             return;
         tableau.setIterationLimit(4*tableau.getIterationsOfABoxModel()+10000);
         try {
-            Map<Individual,org.semanticweb.HermiT.tableau.Node> nodesForIndividuals=new HashMap<>();
-            for (Individual individual : m_dlOntology.getAllIndividuals())
-                nodesForIndividuals.put(individual,null);
-            tableau.setConceptsToAvoid(possibleTypes);
-            boolean isSatisfiable;
-            try {
-                isSatisfiable=tableau.isSatisfiable(true,true,null,null,null,null,nodesForIndividuals,new ReasoningTaskDescription(false,"Tableau avoiding the possible class instances, for reading-off known and refuting possible ones."));
-            }
-            finally {
-                tableau.setConceptsToAvoid(null);
-            }
-            if (isSatisfiable)
+            // a model can avoid only one of two types that exclude each other, e.g. vegetarian and
+            // non-vegetarian pizza, so the next model avoids the possible types that are left
+            for (int round=0;round<3 && !possibleTypes.isEmpty();round++) {
+                Map<Individual,org.semanticweb.HermiT.tableau.Node> nodesForIndividuals=new HashMap<>();
+                for (Individual individual : m_dlOntology.getAllIndividuals())
+                    nodesForIndividuals.put(individual,null);
+                tableau.setConceptsToAvoid(possibleTypes);
+                boolean isSatisfiable;
+                try {
+                    isSatisfiable=tableau.isSatisfiable(true,true,null,null,null,null,nodesForIndividuals,new ReasoningTaskDescription(false,"Tableau avoiding the possible class instances, for reading-off known and refuting possible ones."));
+                }
+                finally {
+                    tableau.setConceptsToAvoid(null);
+                }
+                if (!isSatisfiable)
+                    break;
                 m_instanceManager.useModelAvoidingPossibleTypes(nodesForIndividuals);
+                Map<Individual,Set<AtomicConcept>> remainingPossibleTypes=m_instanceManager.getPossibleTypes();
+                if (remainingPossibleTypes.equals(possibleTypes))
+                    break;
+                possibleTypes=remainingPossibleTypes;
+            }
             m_instanceManager.testPossibleInstancesTogether();
         }
         catch (Tableau.IterationLimitExceededException e) {
