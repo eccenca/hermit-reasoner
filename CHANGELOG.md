@@ -7,6 +7,13 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.4.6.519-eccenca.7] 2026-10-24
+
+### Changed
+
+- A `DisjointClasses` axiom with n classes was turned into a disjunction for each pair, and a `DifferentIndividuals` axiom into an inequality for each pair, n(n-1)/2 of them: with 2,000 members the consistency check took 31 and 13 seconds. Above 8 members they are now encoded with a balanced tree of fresh internal classes, about 3n disjunctions (2,000 members: 0.3 seconds each). The results are the same.
+- The build plugins are updated to their current versions (e.g. maven-compiler-plugin 3.6.0 → 3.16.0, maven-surefire-plugin 2.19.1 → 3.6.0, maven-javadoc-plugin 3.0.1 → 3.12.0), and Protégé 4.3.0 is replaced by Protégé 5.6.6 (`protege-editor-owl` and `protege-editor-core`, optional and only for `ProtegeReasonerFactory`). The other dependencies are already their current releases. The bundle's manifest now also imports `java.*` and its own packages.
+
 ## [1.4.6.519-eccenca.6] 2026-10-24
 
 ### Changed
