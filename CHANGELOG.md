@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 
 - Realisation with many classes took time quadratic in their number: the search for the types of an individual went up from `owl:Nothing` through the whole class hierarchy, and recording a known or possible type went through all subclasses of the class, for every individual. Each individual now has an index of the classes it is a known or possible instance of, and both go through these: 8,000 subclasses of one class with an instance each took 28 seconds for all types, now 0.6; 40,000 individuals in a tree of 1,023 classes 20 seconds, now 2.4. The results are the same; the system property `org.semanticweb.HermiT.verifyTypesIndex` checks the index against the whole hierarchy.
+- The running time of the same ontology could differ depending on how the JVM was started (e.g. `java -jar` or `java -cp`, or the thread): tableau nodes, nodes of the class and property hierarchies and the elements of realisation had identity hash codes, and the order of their sets decides e.g. the order of the tests. They now have hash codes that don't depend on the JVM, so the same ontology always takes the same time.
 
 ## [1.4.6.519-eccenca.4] 2026-10-22
 
