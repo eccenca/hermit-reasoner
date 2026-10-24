@@ -39,6 +39,8 @@ public final class Node implements Serializable {
 
     protected final Tableau m_tableau;
     protected int m_nodeID;
+    /** depends only on the order in which the tableau allocated its nodes, unlike an identity hash code */
+    protected final int m_hashCode;
     protected NodeState m_nodeState;
     protected Node m_parent;
     /** the newest child, and the child of the parent created before this one */
@@ -67,6 +69,7 @@ public final class Node implements Serializable {
     public Node(Tableau tableau) {
         m_tableau=tableau;
         m_nodeID=-1;
+        m_hashCode=tableau==null ? 0 : tableau.m_allocatedNodes;
     }
     /**
      * @return tableau
@@ -365,6 +368,14 @@ public final class Node implements Serializable {
      */
     public Collection<ExistentialConcept> getUnprocessedExistentials() {
         return m_unprocessedExistentials;
+    }
+    /**
+     * The iteration order of the sets and maps of nodes decides e.g. the order of the tests, and
+     * with identity hash codes it depended on the JVM: the same ontology took different times.
+     */
+    @Override
+    public int hashCode() {
+        return m_hashCode;
     }
     @Override
     public String toString() {
