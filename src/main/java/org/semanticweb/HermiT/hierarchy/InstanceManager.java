@@ -276,14 +276,15 @@ public class InstanceManager {
                 for (HierarchyNode<AtomicConcept> node : m_currentConceptHierarchy.getAllNodesSet()) {
                     if (node.m_representative!=m_bottomConcept) {
                         AtomicConcept representativeConcept=node.getRepresentative();
-                        Set<Individual> known=new HashSet<>();
+                        // sets of the elements' kind, sized as before, which the element takes over
+                        Set<Individual> known=new AtomicConceptElement.ReportingSet();
                         Set<Individual> possible=null;
                         for (AtomicConcept concept : node.getEquivalentElements()) {
                             if (m_conceptToElement.containsKey(concept)) {
                                 AtomicConceptElement element=m_conceptToElement.get(concept);
                                 known.addAll(element.m_knownInstances);
                                 if (possible==null)
-                                    possible=new HashSet<>(element.m_possibleInstances);
+                                    possible=new AtomicConceptElement.ReportingSet(element.m_possibleInstances);
                                 else
                                     possible.retainAll(element.m_possibleInstances);
                                 m_conceptToElement.remove(concept);
@@ -811,8 +812,9 @@ public class InstanceManager {
     }
     /**
      * @param concept the concept the element is stored for in {@link #m_conceptToElement}
-     * @param known known instances, copied, or null
-     * @param possible possible instances, copied, or null
+     * @param known known instances, taken over if a {@link AtomicConceptElement.ReportingSet},
+     *        otherwise copied, or null
+     * @param possible possible instances, as known
      * @return a new element that records its instances in {@link #m_individualToElements}
      */
     protected AtomicConceptElement newElement(AtomicConcept concept,Set<Individual> known,Set<Individual> possible) {
@@ -1030,7 +1032,7 @@ public class InstanceManager {
                             if (parentElement==null) {
                                 // a set of its own: the parents' possible instances are checked
                                 // and cleared one by one, so a shared set lost them for the rest
-                                parentElement=newElement(parentRepresentative, null, nonInstances);
+                                parentElement=newElement(parentRepresentative, null, new AtomicConceptElement.ReportingSet(nonInstances));
                                 m_conceptToElement.put(parentRepresentative, parentElement);
                             }
                             else if (parentRepresentative.equals(m_topConcept))
