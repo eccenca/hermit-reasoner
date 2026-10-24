@@ -96,6 +96,7 @@ import org.semanticweb.owlapi.model.OWLDataProperty;
 import org.semanticweb.owlapi.model.OWLDataPropertyExpression;
 import org.semanticweb.owlapi.model.OWLDatatype;
 import org.semanticweb.owlapi.model.OWLDeclarationAxiom;
+import org.semanticweb.owlapi.model.OWLDifferentIndividualsAxiom;
 import org.semanticweb.owlapi.model.OWLDocumentFormat;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLFunctionalObjectPropertyAxiom;
@@ -495,6 +496,9 @@ public class Reasoner implements OWLReasoner {
                             }
                         } else
                             return false;
+                    } else if (axiom instanceof OWLDifferentIndividualsAxiom && ((OWLDifferentIndividualsAxiom)axiom).getIndividualsAsList().size()>OWLNormalization.DISJOINTNESS_PAIRS_LIMIT) {
+                        // the normalization encodes it with fresh classes, not inequalities
+                        return false;
                     } else if (!(axiom instanceof OWLIndividualAxiom)) {
                         return false;
                     }
