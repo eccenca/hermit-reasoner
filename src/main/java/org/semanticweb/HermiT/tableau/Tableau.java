@@ -328,6 +328,8 @@ public final class Tableau implements Serializable {
     public void setAdditionalDLOntology(DLOntology additionalDLOntology) {
         if (!supportsAdditionalDLOntology(additionalDLOntology))
             throw new IllegalArgumentException("Additional DL-ontology contains features that are incompatible with this tableau.");
+        if (additionalDLOntology!=m_additionalDLOntology)
+            forgetABoxModel();
         m_additionalDLOntology=additionalDLOntology;
         m_additionalHyperresolutionManager=new HyperresolutionManager(this,m_additionalDLOntology.getDLClauses());
         m_existentialExpansionStrategy.additionalDLOntologySet(m_additionalDLOntology);
@@ -338,11 +340,30 @@ public final class Tableau implements Serializable {
      * Clear additional ontology.
      */
     public void clearAdditionalDLOntology() {
+        if (m_additionalDLOntology!=null)
+            forgetABoxModel();
         m_additionalDLOntology=null;
         m_additionalHyperresolutionManager=null;
         m_existentialExpansionStrategy.additionalDLOntologyCleared();
         m_datatypeManager.additionalDLOntologyCleared();
         updateFlagsDependentOnAdditionalOntology();
+    }
+    /**
+     * The model of the ABox is built with the DL-clauses of the additional DL-ontology too, so it
+     * no longer holds when these change.
+     */
+    protected void forgetABoxModel() {
+        m_aboxModelLevel=-1;
+        m_aboxModelInconsistent=false;
+    }
+    /**
+     * @return true if there is an additional DL-ontology with facts, which the model of the ABox
+     *         doesn't have: with the DL-clauses of an additional DL-ontology, e.g. the one for the
+     *         classification of object properties, tests that don't load its facts start from a
+     *         model of the ABox too, so that they don't each cover the whole ABox again
+     */
+    protected boolean hasAdditionalFacts() {
+        return m_additionalDLOntology!=null && (!m_additionalDLOntology.getPositiveFacts().isEmpty() || !m_additionalDLOntology.getNegativeFacts().isEmpty());
     }
     protected void updateFlagsDependentOnAdditionalOntology() {
         m_needsThingExtension=m_permanentHyperresolutionManager.m_tupleConsumersByDeltaPredicate.containsKey(AtomicConcept.THING);
@@ -403,7 +424,7 @@ public final class Tableau implements Serializable {
     public boolean isSatisfiable(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals,ReasoningTaskDescription reasoningTaskDescription) {
         if (m_tableauMonitor!=null)
             m_tableauMonitor.isSatisfiableStarted(reasoningTaskDescription);
-        if (canBuildABoxModelAvoiding(loadPermanentABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency)) {
+        if (canBuildABoxModelAvoiding(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency)) {
             boolean result=buildABoxModel(termsToNodes,nodesForIndividuals);
             if (m_tableauMonitor!=null)
                 m_tableauMonitor.isSatisfiableFinished(reasoningTaskDescription,result);
@@ -411,7 +432,7 @@ public final class Tableau implements Serializable {
         }
         Boolean resultOnABoxModel=null;
         Map<Term,Node> originalTermsToNodes=null;
-        if (canUseABoxModel(loadPermanentABox)) {
+        if (canUseABoxModel(loadPermanentABox,loadAdditionalABox)) {
             originalTermsToNodes=new HashMap<>(termsToNodes);
             resultOnABoxModel=isSatisfiableOnABoxModel(perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
         }
@@ -547,15 +568,15 @@ public final class Tableau implements Serializable {
      * scratch, which then replaces the model of the ABox that the following tests start from: it
      * replaced that model before, and the next test had to build it again.
      */
-    protected boolean canBuildABoxModelAvoiding(boolean loadPermanentABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency) {
+    protected boolean canBuildABoxModelAvoiding(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency) {
         return m_conceptsToAvoid!=null && loadPermanentABox && isEmpty(perTestPositiveFactsNoDependency) && isEmpty(perTestNegativeFactsNoDependency) && isEmpty(perTestPositiveFactsDummyDependency) && isEmpty(perTestNegativeFactsDummyDependency)
-            && !m_aboxModelInconsistent && m_additionalDLOntology==null && m_permanentDLOntology.hasNominals() && !m_hasDescriptionGraphs;
+            && !m_aboxModelInconsistent && !(loadAdditionalABox && hasAdditionalFacts()) && m_permanentDLOntology.hasNominals() && !m_hasDescriptionGraphs;
     }
     protected static boolean isEmpty(Set<Atom> atoms) {
         return atoms==null || atoms.isEmpty();
     }
-    protected boolean canUseABoxModel(boolean loadPermanentABox) {
-        if (!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || m_additionalDLOntology!=null || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
+    protected boolean canUseABoxModel(boolean loadPermanentABox,boolean loadAdditionalABox) {
+        if (!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || (loadAdditionalABox && hasAdditionalFacts()) || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
             return false;
         if (m_testsFromScratch>0) {
             m_testsFromScratch--;

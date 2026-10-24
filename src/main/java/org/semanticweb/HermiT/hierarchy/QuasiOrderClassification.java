@@ -254,7 +254,7 @@ public class QuasiOrderClassification {
      */
     protected void readOffModel(boolean update) {
         ExtensionTable table=m_tableau.getExtensionManager().getBinaryExtensionTable();
-        int firstTestTuple=m_tableau.getABoxModelBinaryTuples();
+        int firstTestTuple=canReadOffABoxModelOnce() ? m_tableau.getABoxModelBinaryTuples() : -1;
         if (firstTestTuple<0)
             firstTestTuple=0;
         else {
@@ -274,6 +274,13 @@ public class QuasiOrderClassification {
         }
         for (int tupleIndex=firstTestTuple;tupleIndex<table.getNumberOfTuples();tupleIndex++)
             readOffTuple(table,tupleIndex,update);
+    }
+    /**
+     * @return true if the model of the ABox alone holds the subsumptions read off, so that it can
+     *         be read off once: true for classes, as it is a model of the ontology
+     */
+    protected boolean canReadOffABoxModelOnce() {
+        return true;
     }
     protected void readOffTuple(ExtensionTable table,int tupleIndex,boolean update) {
         Object conceptObject=table.getTupleObject(tupleIndex,0);
