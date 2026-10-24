@@ -7,6 +7,13 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.4.6.519-eccenca.9] 2026-10-24
+
+### Changed
+
+- With individuals referred to in class expressions (nominals), the classification of object properties made every test from scratch over the whole ABox, as its concepts for the roles are an additional ontology, which kept the tests off the model of the ABox. Tests with an additional ontology that don't load its facts now start from a model of the ABox built with its DL-clauses: on 4,000 pizzas linked to their toppings, the object property hierarchy took 16.5 seconds, now 6.5. The results are the same, but the order of the later tests can change: on one of 2,244 random test ontologies, a later test of two individuals being the same, which takes more than two minutes on its own in any version, came up instead of a test of a role that took 29 seconds, so the whole run took more than 10 minutes instead of 30 seconds. Without the object property hierarchy, nothing changes there.
+- The permanent dependency set of a new tuple is found without merging when the dependency sets it comes from are all the same or empty, as most are: each run over a large ABox takes about 3% less time.
+
 ## [1.4.6.519-eccenca.8] 2026-10-24
 
 ### Changed
