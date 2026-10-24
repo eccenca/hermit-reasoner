@@ -122,6 +122,14 @@ public class OWLNormalization {
     protected final OWLDataFactory m_factory;
     protected final OWLAxioms m_axioms;
     protected final int m_firstReplacementIndex;
+    /**
+     * Above this many members, a DisjointClasses or DifferentIndividuals axiom isn't turned into a
+     * disjunction or inequality for each pair, n(n-1)/2 of them, but into a tree of about 3n
+     * disjunctions (see AxiomVisitor.addDisjointnessTree).
+     */
+    public static final int DISJOINTNESS_PAIRS_LIMIT=8;
+    /** counts the fresh classes of the disjointness trees */
+    protected int m_disjointnessClasses;
     protected final Map<OWLClassExpression,OWLClassExpression> m_definitions;
     protected final Map<OWLObjectOneOf,OWLClass> m_definitionsForNegativeNominals;
     protected final ExpressionManager m_expressionManager;
@@ -412,6 +420,9 @@ public class OWLNormalization {
         return m_expressionManager.getComplementNNF(m_expressionManager.getSimplified(dataRange));
     }
 
+    protected OWLClass freshDisjointnessClass() {
+        return m_factory.getOWLClass(IRI.create("internal:disjoint#",m_firstReplacementIndex+"_"+(m_disjointnessClasses++)));
+    }
     protected class AxiomVisitor implements OWLAxiomVisitor {
         protected final List<List<OWLClassExpression>> m_classExpressionInclusionsAsDisjunctions;
         protected final List<List<OWLDataRange>> m_dataRangeInclusionsAsDisjunctions;
@@ -445,12 +456,42 @@ public class OWLNormalization {
                 if(last!=first)
                     m_classExpressionInclusionsAsDisjunctions.add(Arrays.asList( negative(last),positive(first) ));
         }
+        /**
+         * Makes the classes members[from..to) pairwise disjoint with a balanced binary tree: every
+         * inner node but the root gets a fresh class that comprises the classes below it, and the
+         * two subtrees of every inner node are disjoint. Any two members meet at a node under which
+         * they are in different subtrees, so they are disjoint, and no other inference follows, as
+         * the fresh classes only have these lower bounds. That takes about 3n disjunctions instead
+         * of n(n-1)/2, and an instance of a member gets the fresh classes of its log2(n) ancestors.
+         *
+         * @return the class comprising the members, or null if root is true
+         */
+        protected OWLClassExpression addDisjointnessTree(List<OWLClassExpression> members,int from,int to,boolean root) {
+            if (to-from==1)
+                return members.get(from);
+            int middle=(from+to)>>>1;
+            OWLClassExpression left=addDisjointnessTree(members,from,middle,false);
+            OWLClassExpression right=addDisjointnessTree(members,middle,to,false);
+            OWLClassExpression notLeft=m_expressionManager.getComplementNNF(left);
+            OWLClassExpression notRight=m_expressionManager.getComplementNNF(right);
+            m_classExpressionInclusionsAsDisjunctions.add(Arrays.asList( notLeft,notRight ));
+            if (root)
+                return null;
+            OWLClass comprising=freshDisjointnessClass();
+            m_classExpressionInclusionsAsDisjunctions.add(Arrays.asList( notLeft,comprising ));
+            m_classExpressionInclusionsAsDisjunctions.add(Arrays.asList( notRight,comprising ));
+            return comprising;
+        }
         @Override
         public void visit(OWLDisjointClassesAxiom axiom) {
             if (axiom.getOperandsAsList().size()<=1) {
                 throw new IllegalArgumentException("Error: Parsed "+axiom.toString()+". A DisjointClasses axiom in OWL 2 DL must have at least two classes as parameters. ");
             }
             List<OWLClassExpression> descriptions=new ArrayList<>(axiom.getOperandsAsList());
+            if (descriptions.size()>DISJOINTNESS_PAIRS_LIMIT) {
+                addDisjointnessTree(descriptions,0,descriptions.size(),true);
+                return;
+            }
             for (int i=0;i<descriptions.size();i++)
                 descriptions.set(i, m_expressionManager.getComplementNNF(descriptions.get(i)));
             for (int i=0;i<descriptions.size()-1;i++)
@@ -670,7 +711,20 @@ public class OWLNormalization {
         public void visit(OWLDifferentIndividualsAxiom axiom) {
             if (axiom.containsAnonymousIndividuals())
                 throw new IllegalArgumentException(noAnons(axiom));
-            addFact(axiom);
+            List<OWLIndividual> individuals=axiom.getIndividualsAsList();
+            if (individuals.size()>DISJOINTNESS_PAIRS_LIMIT) {
+                // each individual gets a fresh class, and these classes are disjoint: two of the
+                // individuals can only be merged with a clash, as with an inequality
+                List<OWLClassExpression> markers=new ArrayList<>();
+                for (OWLIndividual individual : individuals) {
+                    OWLClass marker=freshDisjointnessClass();
+                    addFact(m_factory.getOWLClassAssertionAxiom(marker,individual));
+                    markers.add(marker);
+                }
+                addDisjointnessTree(markers,0,markers.size(),true);
+            }
+            else
+                addFact(axiom);
         }
         @Override
         public void visit(OWLClassAssertionAxiom axiom) {
