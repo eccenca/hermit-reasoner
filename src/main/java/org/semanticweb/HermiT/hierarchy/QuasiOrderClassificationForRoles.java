@@ -76,6 +76,15 @@ public class QuasiOrderClassificationForRoles extends QuasiOrderClassification {
             }
         }
     }
+    /**
+     * The concept for a role R is R some fresh, and only the model of a test has an instance of
+     * fresh, so the model of the ABox alone shows non-subsumptions of these concepts that don't
+     * hold for the roles: it is read off with the test, every time.
+     */
+    @Override
+    protected boolean canReadOffABoxModelOnce() {
+        return false;
+    }
     @Override
     protected void addKnownSubsumption(AtomicConcept subConcept,AtomicConcept superConcept) {
         super.addKnownSubsumption(subConcept,superConcept);
