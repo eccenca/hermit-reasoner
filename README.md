@@ -27,6 +27,7 @@ Three system properties check the faster ways of this fork against slower ones, 
 - `org.semanticweb.HermiT.verifyBlocking=true`: every update of the blocking status is checked against a computation from scratch.
 - `org.semanticweb.HermiT.verifyExistentials=true`: every search for existentials to expand is checked against all nodes.
 - `org.semanticweb.HermiT.verifyABoxModel=true`: every test that starts from the model of the ABox is done from scratch too, and the results are compared.
+- `org.semanticweb.HermiT.verifyTypesIndex=true`: every lookup of the concepts an individual is a known or possible instance of is checked against a search of the whole hierarchy.
 
 ## License
 

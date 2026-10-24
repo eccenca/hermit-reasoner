@@ -7,6 +7,12 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- Realisation with many classes took time quadratic in their number: the search for the types of an individual went up from `owl:Nothing` through the whole class hierarchy, and recording a known or possible type went through all subclasses of the class, for every individual. Each individual now has an index of the classes it is a known or possible instance of, and both go through these: 8,000 subclasses of one class with an instance each took 28 seconds for all types, now 0.6; 40,000 individuals in a tree of 1,023 classes 20 seconds, now 2.4. The results are the same; the system property `org.semanticweb.HermiT.verifyTypesIndex` checks the index against the whole hierarchy.
+
 ## [1.4.6.519-eccenca.4] 2026-10-22
 
 ### Changed
