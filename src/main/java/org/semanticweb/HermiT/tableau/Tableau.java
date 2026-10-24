@@ -107,6 +107,10 @@ public final class Tableau implements Serializable {
     protected boolean m_aboxModelInconsistent;
     protected boolean m_aboxModelDeterministic;
     protected Map<Term,Node> m_aboxModelTermsToNodes;
+    /** the number of tuples of the binary extension table that belong to the model of the ABox */
+    protected int m_aboxModelBinaryTuples;
+    /** counts the models of the ABox built, so that what is read off one can be kept */
+    protected int m_aboxModelNumber;
     /**
      * After a test that was done from scratch, the model of the ABox has to be built again; the
      * number of tests done from scratch right away doubles with every such test in a row, so that
@@ -399,6 +403,12 @@ public final class Tableau implements Serializable {
     public boolean isSatisfiable(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals,ReasoningTaskDescription reasoningTaskDescription) {
         if (m_tableauMonitor!=null)
             m_tableauMonitor.isSatisfiableStarted(reasoningTaskDescription);
+        if (canBuildABoxModelAvoiding(loadPermanentABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency)) {
+            boolean result=buildABoxModel(termsToNodes,nodesForIndividuals);
+            if (m_tableauMonitor!=null)
+                m_tableauMonitor.isSatisfiableFinished(reasoningTaskDescription,result);
+            return result;
+        }
         Boolean resultOnABoxModel=null;
         Map<Term,Node> originalTermsToNodes=null;
         if (canUseABoxModel(loadPermanentABox)) {
@@ -514,9 +524,35 @@ public final class Tableau implements Serializable {
     public long getIterationsOfABoxModel() {
         return m_aboxModelLevel>=0 ? m_aboxModelIterations : m_iterationsOfLastRun;
     }
+    /**
+     * @return the number of tuples of the binary extension table that belong to the model of the
+     *         ABox, the first ones, if the current model extends that model (a test on it does,
+     *         until the next test), otherwise -1
+     */
+    public int getABoxModelBinaryTuples() {
+        return m_aboxModelLevel>=0 ? m_aboxModelBinaryTuples : -1;
+    }
+    /**
+     * @return the number of models of the ABox built so far, which identifies the current one
+     */
+    public int getABoxModelNumber() {
+        return m_aboxModelNumber;
+    }
     /** Thrown when a test exceeds the limit set with setIterationLimit. */
     public static class IterationLimitExceededException extends RuntimeException {
         private static final long serialVersionUID=1L;
+    }
+    /**
+     * A test that avoids concepts and has no facts of its own builds a model of the ABox, from
+     * scratch, which then replaces the model of the ABox that the following tests start from: it
+     * replaced that model before, and the next test had to build it again.
+     */
+    protected boolean canBuildABoxModelAvoiding(boolean loadPermanentABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency) {
+        return m_conceptsToAvoid!=null && loadPermanentABox && isEmpty(perTestPositiveFactsNoDependency) && isEmpty(perTestNegativeFactsNoDependency) && isEmpty(perTestPositiveFactsDummyDependency) && isEmpty(perTestNegativeFactsDummyDependency)
+            && !m_aboxModelInconsistent && m_additionalDLOntology==null && m_permanentDLOntology.hasNominals() && !m_hasDescriptionGraphs;
+    }
+    protected static boolean isEmpty(Set<Atom> atoms) {
+        return atoms==null || atoms.isEmpty();
     }
     protected boolean canUseABoxModel(boolean loadPermanentABox) {
         if (!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || m_additionalDLOntology!=null || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
@@ -532,7 +568,7 @@ public final class Tableau implements Serializable {
      */
     protected Boolean isSatisfiableOnABoxModel(Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
         try {
-            if (m_aboxModelLevel<0 && !buildABoxModel())
+            if (m_aboxModelLevel<0 && !buildABoxModel(new HashMap<>(),null))
                 return null;
             // undoes the previous test, which is kept until now so that its model can be read
             backtrackTo(m_aboxModelLevel);
@@ -592,23 +628,40 @@ public final class Tableau implements Serializable {
             loadNegativeFact(termsToNodes,atom,factDependencySet);
     }
     /**
-     * Builds a model of the ABox and puts a branching point above it, from which tests start.
+     * Builds a model of the ABox, avoiding the concepts to avoid if there are any, and puts a
+     * branching point above it, from which tests start.
      *
+     * @param termsToNodes receives the nodes of the terms
+     * @param nodesForIndividuals individuals that get a node if they have none, and receive it; or null
      * @return false if the ABox is inconsistent
      */
-    protected boolean buildABoxModel() {
+    protected boolean buildABoxModel(Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
         clear();
-        Map<Term,Node> termsToNodes=new HashMap<>();
         for (Atom atom : m_permanentDLOntology.getPositiveFacts())
             loadPositiveFact(termsToNodes,atom,m_dependencySetFactory.emptySet());
         for (Atom atom : m_permanentDLOntology.getNegativeFacts())
             loadNegativeFact(termsToNodes,atom,m_dependencySetFactory.emptySet());
+        if (nodesForIndividuals!=null)
+            for (Individual individual : nodesForIndividuals.keySet())
+                if (termsToNodes.get(individual)==null)
+                    loadPositiveFact(termsToNodes,Atom.create(AtomicConcept.THING,individual),m_dependencySetFactory.emptySet());
         // the branching point for the facts of tests that depend on one
         m_branchingPoints[0]=new BranchingPoint(this);
         m_currentBranchingPoint++;
         m_nonbacktrackableBranchingPoint=m_currentBranchingPoint;
         if (m_firstTableauNode==null)
             createNewNINode(m_dependencySetFactory.emptySet());
+        if (m_conceptsToAvoid!=null) {
+            m_conceptsToAvoidByNode=new HashMap<>();
+            for (Map.Entry<Individual,Set<AtomicConcept>> entry : m_conceptsToAvoid.entrySet()) {
+                Node node=termsToNodes.get(entry.getKey());
+                if (node!=null)
+                    m_conceptsToAvoidByNode.put(node,entry.getValue());
+            }
+        }
+        if (nodesForIndividuals!=null)
+            for (Map.Entry<Individual,Node> entry : nodesForIndividuals.entrySet())
+                entry.setValue(termsToNodes.get(entry.getKey()));
         if (!runCalculus()) {
             m_aboxModelInconsistent=true;
             return false;
@@ -618,7 +671,9 @@ public final class Tableau implements Serializable {
         pushBranchingPoint(new BranchingPoint(this));
         m_aboxModelLevel=m_currentBranchingPoint;
         m_nonbacktrackableBranchingPoint=m_aboxModelLevel;
-        m_aboxModelTermsToNodes=termsToNodes;
+        m_aboxModelTermsToNodes=new HashMap<>(termsToNodes);
+        m_aboxModelBinaryTuples=m_extensionManager.getBinaryExtensionTable().getNumberOfTuples();
+        m_aboxModelNumber++;
         return true;
     }
     /**

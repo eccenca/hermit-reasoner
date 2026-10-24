@@ -18,6 +18,7 @@
 package org.semanticweb.HermiT.tableau;
 
 import java.io.Serializable;
+import java.util.Arrays;
 
 final class TupleIndex implements Serializable {
     private static final long serialVersionUID=-4284072092430590904L;
@@ -48,7 +49,15 @@ final class TupleIndex implements Serializable {
         m_trieNodeManager.clear();
         m_root=m_trieNodeManager.newTrieNode();
         m_trieNodeManager.initializeTrieNode(m_root,-1,-1,-1,-1,-1,null);
-        m_buckets=new int[16];
+        // sized for as many nodes as before: a model of a large ABox is built again and again, e.g.
+        // for every test from scratch, and growing the buckets from 16 each time took a tenth of it
+        int length=16;
+        while (length*LOAD_FACTOR<=m_numberOfNodes && length<0x40000000)
+            length*=2;
+        if (m_buckets!=null && m_buckets.length==length)
+            Arrays.fill(m_buckets,0);
+        else
+            m_buckets=new int[length];
         m_bucketsLengthMinusOne=m_buckets.length-1;
         m_resizeThreshold=(int)(m_buckets.length*LOAD_FACTOR);
         m_numberOfNodes=0;
@@ -219,11 +228,14 @@ final class TupleIndex implements Serializable {
             return size;
         }
         public void clear() {
-            m_indexPages=new int[10][];
-            m_indexPages[0]=new int[TRIE_NODE_SIZE*TRIE_NODE_PAGE_SIZE];
-            m_objectPages=new Object[10][];
-            m_objectPages[0]=new Object[TRIE_NODE_PAGE_SIZE];
-            m_numberOfPages=1;
+            // the pages are kept for the next use, which initializes every node it takes
+            if (m_indexPages==null) {
+                m_indexPages=new int[10][];
+                m_indexPages[0]=new int[TRIE_NODE_SIZE*TRIE_NODE_PAGE_SIZE];
+                m_objectPages=new Object[10][];
+                m_objectPages[0]=new Object[TRIE_NODE_PAGE_SIZE];
+                m_numberOfPages=1;
+            }
             m_firstFreeTrieNode=0;
             setTrieNodeComponent(m_firstFreeTrieNode,TRIE_NODE_NEXT_SIBLING,-1);
         }
