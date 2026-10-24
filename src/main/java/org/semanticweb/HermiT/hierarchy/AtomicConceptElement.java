@@ -53,8 +53,9 @@ public class AtomicConceptElement {
     }
     /**
      * @param concept the concept the element is for
-     * @param known known, copied, or null
-     * @param possible possible, copied, or null
+     * @param known known: a {@link ReportingSet} that no element has, which the element takes
+     *        over, another set, which it copies, or null
+     * @param possible possible, as known
      * @param onAdd gets every individual added to the known or possible instances from now on,
      *        including the given ones, also those added through {@link #getKnownInstances()} or
      *        {@link #getPossibleInstances()}
@@ -62,12 +63,26 @@ public class AtomicConceptElement {
     public AtomicConceptElement(AtomicConcept concept,Set<Individual> known,Set<Individual> possible,BiConsumer<Individual,AtomicConceptElement> onAdd) {
         m_concept=concept;
         m_onAdd=onAdd;
-        m_knownInstances=new ReportingSet();
-        m_possibleInstances=new ReportingSet();
-        if (known!=null)
-            m_knownInstances.addAll(known);
-        if (possible!=null)
-            m_possibleInstances.addAll(possible);
+        m_knownInstances=takeOver(known);
+        m_possibleInstances=takeOver(possible);
+    }
+    /**
+     * Taking over a set given by the caller, rather than copying it, keeps the order in which it
+     * goes through its individuals, which depends on its capacity and decides e.g. which possible
+     * instances are tested together.
+     */
+    private ReportingSet takeOver(Set<Individual> individuals) {
+        ReportingSet result;
+        if (individuals instanceof ReportingSet && ((ReportingSet)individuals).m_owner==null)
+            result=(ReportingSet)individuals;
+        else if (individuals==null)
+            result=new ReportingSet();
+        else
+            result=new ReportingSet(individuals);
+        result.m_owner=this;
+        for (Individual individual : result)
+            m_onAdd.accept(individual,this);
+        return result;
     }
     /**
      * @return the concept the element is created for, or null
@@ -76,23 +91,32 @@ public class AtomicConceptElement {
         return m_concept;
     }
 
-    /** A set of instances that passes the individuals added to it on to {@link #m_onAdd}. */
-    protected class ReportingSet extends HashSet<Individual> {
+    /**
+     * A set of instances that, once an element has it, passes the individuals added to it on to
+     * the element's {@link #m_onAdd}.
+     */
+    public static class ReportingSet extends HashSet<Individual> {
         private static final long serialVersionUID=1L;
 
+        /** the element that has the set, or null */
+        protected AtomicConceptElement m_owner;
+
+        /** an empty set */
+        public ReportingSet() {
+        }
+        /**
+         * @param individuals the individuals of the set, which is sized as {@link HashSet}'s copy
+         *        constructor sizes it
+         */
+        public ReportingSet(Collection<? extends Individual> individuals) {
+            super(individuals);
+        }
         @Override
         public boolean add(Individual individual) {
             boolean added=super.add(individual);
-            if (added)
-                m_onAdd.accept(individual,AtomicConceptElement.this);
+            if (added && m_owner!=null)
+                m_owner.m_onAdd.accept(individual,m_owner);
             return added;
-        }
-        @Override
-        public boolean addAll(Collection<? extends Individual> individuals) {
-            boolean changed=false;
-            for (Individual individual : individuals)
-                changed|=add(individual);
-            return changed;
         }
     }
     /**
