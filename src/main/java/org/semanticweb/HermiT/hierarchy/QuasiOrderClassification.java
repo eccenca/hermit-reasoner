@@ -38,6 +38,7 @@ import org.semanticweb.HermiT.model.DLPredicate;
 import org.semanticweb.HermiT.model.Individual;
 import org.semanticweb.HermiT.tableau.ExtensionTable;
 import org.semanticweb.HermiT.tableau.Node;
+import org.semanticweb.HermiT.tableau.NodeType;
 import org.semanticweb.HermiT.tableau.ReasoningTaskDescription;
 import org.semanticweb.HermiT.tableau.Tableau;
 /**QuasiOrderClassification*/
@@ -49,6 +50,20 @@ public class QuasiOrderClassification {
     protected final Set<AtomicConcept> m_elements;
     protected final Graph<AtomicConcept> m_knownSubsumptions;
     protected final Graph<AtomicConcept> m_possibleSubsumptions;
+    /**
+     * With nominals, the model of every test extends the model of the ABox, and the possible
+     * subsumers were read off and pruned with all nodes of the model after every test: with many
+     * individuals, most of the time of classification. For the model of the ABox numbered
+     * {@link #m_aboxModelNumber}, {@link #m_aboxModelLabels} has, for each concept, the
+     * intersection of the labels of the named nodes that have it, read off once, and
+     * {@link #m_aboxModelOtherTuples} the indexes of its other concept assertions, those of tree
+     * nodes, whose blocking can change with a test. Labels only grow in a model extending it, and
+     * named nodes are never blocked and, once merged, stay merged, so the intersections hold in
+     * that model too.
+     */
+    protected int m_aboxModelNumber=-1;
+    protected Map<AtomicConcept,Set<AtomicConcept>> m_aboxModelLabels;
+    protected int[] m_aboxModelOtherTuples;
 
     /**
      * @param tableau tableau
@@ -228,37 +243,76 @@ public class QuasiOrderClassification {
         }
     }
     protected void updatePossibleSubsumers() {
-        ExtensionTable.Retrieval retrieval=m_tableau.getExtensionManager().getBinaryExtensionTable().createRetrieval(new boolean[] { false,false },ExtensionTable.View.TOTAL);
-        retrieval.open();
-        Object[] tupleBuffer=retrieval.getTupleBuffer();
-        while (!retrieval.afterLast()) {
-            Object conceptObject=tupleBuffer[0];
-            if (conceptObject instanceof AtomicConcept && m_elements.contains(conceptObject)) {
-                AtomicConcept atomicConcept=(AtomicConcept)conceptObject;
-                Node node=(Node)tupleBuffer[1];
-                if (node.isActive() && !node.isBlocked()) {
-                    if (m_possibleSubsumptions.getSuccessors(atomicConcept).isEmpty())
-                        readPossibleSubsumersFromNodeLabel(atomicConcept,node);
-                    else
-                        prunePossibleSubsumersOfConcept(atomicConcept,node);
-                }
-            }
-            retrieval.next();
-        }
+        readOffModel(true);
     }
     protected void prunePossibleSubsumers() {
-        ExtensionTable.Retrieval retrieval=m_tableau.getExtensionManager().getBinaryExtensionTable().createRetrieval(new boolean[] { false,false },ExtensionTable.View.TOTAL);
-        retrieval.open();
-        Object[] tupleBuffer=retrieval.getTupleBuffer();
-        while (!retrieval.afterLast()) {
-            Object conceptObject=tupleBuffer[0];
-            if (conceptObject instanceof AtomicConcept && m_elements.contains(conceptObject)) {
-                Node node=(Node)tupleBuffer[1];
-                if (node.isActive() && !node.isBlocked())
-                    prunePossibleSubsumersOfConcept((AtomicConcept)conceptObject,node);
+        readOffModel(false);
+    }
+    /**
+     * Reads the possible subsumers of the concepts in the current model off their nodes, or, if
+     * update is false, only prunes them.
+     */
+    protected void readOffModel(boolean update) {
+        ExtensionTable table=m_tableau.getExtensionManager().getBinaryExtensionTable();
+        int firstTestTuple=m_tableau.getABoxModelBinaryTuples();
+        if (firstTestTuple<0)
+            firstTestTuple=0;
+        else {
+            if (m_aboxModelNumber!=m_tableau.getABoxModelNumber())
+                readOffABoxModel(table,firstTestTuple);
+            for (Map.Entry<AtomicConcept,Set<AtomicConcept>> entry : m_aboxModelLabels.entrySet()) {
+                Set<AtomicConcept> possibleSubsumers=m_possibleSubsumptions.getSuccessors(entry.getKey());
+                if (update && possibleSubsumers.isEmpty()) {
+                    for (AtomicConcept concept : entry.getValue())
+                        addPossibleSubsumption(entry.getKey(),concept);
+                }
+                else
+                    possibleSubsumers.retainAll(entry.getValue());
             }
-            retrieval.next();
+            for (int tupleIndex : m_aboxModelOtherTuples)
+                readOffTuple(table,tupleIndex,update);
         }
+        for (int tupleIndex=firstTestTuple;tupleIndex<table.getNumberOfTuples();tupleIndex++)
+            readOffTuple(table,tupleIndex,update);
+    }
+    protected void readOffTuple(ExtensionTable table,int tupleIndex,boolean update) {
+        Object conceptObject=table.getTupleObject(tupleIndex,0);
+        if (conceptObject instanceof AtomicConcept && m_elements.contains(conceptObject) && table.isTupleActive(tupleIndex)) {
+            AtomicConcept atomicConcept=(AtomicConcept)conceptObject;
+            Node node=(Node)table.getTupleObject(tupleIndex,1);
+            if (node.isActive() && !node.isBlocked()) {
+                if (update && m_possibleSubsumptions.getSuccessors(atomicConcept).isEmpty())
+                    readPossibleSubsumersFromNodeLabel(atomicConcept,node);
+                else
+                    prunePossibleSubsumersOfConcept(atomicConcept,node);
+            }
+        }
+    }
+    protected void readOffABoxModel(ExtensionTable table,int aboxModelTuples) {
+        Map<Node,Set<AtomicConcept>> labels=new HashMap<>();
+        List<Integer> otherTuples=new ArrayList<>();
+        for (int tupleIndex=0;tupleIndex<aboxModelTuples;tupleIndex++) {
+            Object conceptObject=table.getTupleObject(tupleIndex,0);
+            if (conceptObject instanceof AtomicConcept && m_elements.contains(conceptObject)) {
+                Node node=(Node)table.getTupleObject(tupleIndex,1);
+                if (node.getNodeType()!=NodeType.NAMED_NODE)
+                    otherTuples.add(tupleIndex);
+                else if (node.isActive())
+                    labels.computeIfAbsent(node,key->new HashSet<>()).add((AtomicConcept)conceptObject);
+            }
+        }
+        // nodes with the same label give the same intersections
+        m_aboxModelLabels=new HashMap<>();
+        for (Set<AtomicConcept> label : new HashSet<>(labels.values()))
+            for (AtomicConcept concept : label) {
+                Set<AtomicConcept> intersection=m_aboxModelLabels.get(concept);
+                if (intersection==null)
+                    m_aboxModelLabels.put(concept,new HashSet<>(label));
+                else
+                    intersection.retainAll(label);
+            }
+        m_aboxModelOtherTuples=otherTuples.stream().mapToInt(Integer::intValue).toArray();
+        m_aboxModelNumber=m_tableau.getABoxModelNumber();
     }
     protected void prunePossibleSubsumersOfConcept(AtomicConcept atomicConcept,Node node) {
         List<AtomicConcept> possibleSubsumersOfConcept=new ArrayList<>(m_possibleSubsumptions.getSuccessors(atomicConcept));

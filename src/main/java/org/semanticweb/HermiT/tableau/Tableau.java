@@ -107,6 +107,10 @@ public final class Tableau implements Serializable {
     protected boolean m_aboxModelInconsistent;
     protected boolean m_aboxModelDeterministic;
     protected Map<Term,Node> m_aboxModelTermsToNodes;
+    /** the number of tuples of the binary extension table that belong to the model of the ABox */
+    protected int m_aboxModelBinaryTuples;
+    /** counts the models of the ABox built, so that what is read off one can be kept */
+    protected int m_aboxModelNumber;
     /**
      * After a test that was done from scratch, the model of the ABox has to be built again; the
      * number of tests done from scratch right away doubles with every such test in a row, so that
@@ -514,6 +518,20 @@ public final class Tableau implements Serializable {
     public long getIterationsOfABoxModel() {
         return m_aboxModelLevel>=0 ? m_aboxModelIterations : m_iterationsOfLastRun;
     }
+    /**
+     * @return the number of tuples of the binary extension table that belong to the model of the
+     *         ABox, the first ones, if the current model extends that model (a test on it does,
+     *         until the next test), otherwise -1
+     */
+    public int getABoxModelBinaryTuples() {
+        return m_aboxModelLevel>=0 ? m_aboxModelBinaryTuples : -1;
+    }
+    /**
+     * @return the number of models of the ABox built so far, which identifies the current one
+     */
+    public int getABoxModelNumber() {
+        return m_aboxModelNumber;
+    }
     /** Thrown when a test exceeds the limit set with setIterationLimit. */
     public static class IterationLimitExceededException extends RuntimeException {
         private static final long serialVersionUID=1L;
@@ -619,6 +637,8 @@ public final class Tableau implements Serializable {
         m_aboxModelLevel=m_currentBranchingPoint;
         m_nonbacktrackableBranchingPoint=m_aboxModelLevel;
         m_aboxModelTermsToNodes=termsToNodes;
+        m_aboxModelBinaryTuples=m_extensionManager.getBinaryExtensionTable().getNumberOfTuples();
+        m_aboxModelNumber++;
         return true;
     }
     /**

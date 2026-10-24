@@ -93,6 +93,12 @@ public abstract class ExtensionTable implements Serializable {
         return m_tupleArity;
     }
     /**
+     * @return the number of tuples, which have the indexes from 0
+     */
+    public int getNumberOfTuples() {
+        return m_afterDeltaNewTupleIndex;
+    }
+    /**
      * @param tupleBuffer tupleBuffer
      * @param tupleIndex tupleIndex
      */
