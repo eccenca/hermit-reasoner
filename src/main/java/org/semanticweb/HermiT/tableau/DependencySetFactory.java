@@ -298,6 +298,21 @@ public final class DependencySetFactory implements Serializable {
     public PermanentDependencySet getPermanent(DependencySet dependencySet) {
         if (dependencySet instanceof PermanentDependencySet)
             return (PermanentDependencySet)dependencySet;
+        // Most unions, e.g. of the premises of a derived fact, consist of permanent sets that are all
+        // the same or empty: their union is that set, without merging them.
+        UnionDependencySet union=(UnionDependencySet)dependencySet;
+        PermanentDependencySet nonEmpty=m_emptySet;
+        int constituentIndex=0;
+        for (;constituentIndex<union.m_numberOfConstituents;constituentIndex++) {
+            DependencySet constituent=union.m_dependencySets[constituentIndex];
+            if (constituent!=nonEmpty && constituent!=m_emptySet) {
+                if (nonEmpty!=m_emptySet || !(constituent instanceof PermanentDependencySet))
+                    break;
+                nonEmpty=(PermanentDependencySet)constituent;
+            }
+        }
+        if (constituentIndex==union.m_numberOfConstituents)
+            return nonEmpty;
         m_unprocessedSets.clear();
         m_mergeSets.clear();
         m_unprocessedSets.add((UnionDependencySet)dependencySet);
