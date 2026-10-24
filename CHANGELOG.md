@@ -7,6 +7,12 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.4.6.519-eccenca.8] 2026-10-24
+
+### Changed
+
+- The index of the tuples of the tableau, a trie, keeps its nodes in flat arrays and finds the child of a node in a hash table with open addressing, instead of nodes in pages chained in buckets: looking up and adding tuples took more than half of the time of the calculus. Each run over a large ABox takes about 14% less time (4,000 pizzas linked to their toppings: 3.5 → 3.0 seconds). The retrievals find the tuples in the same order, so the search and the results are the same.
+
 ## [1.4.6.519-eccenca.7] 2026-10-24
 
 ### Changed
