@@ -18,29 +18,82 @@
 
 package org.semanticweb.HermiT.hierarchy;
 
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
+import org.semanticweb.HermiT.model.AtomicConcept;
 import org.semanticweb.HermiT.model.Individual;
 /**AtomicConceptElement.*/
 public class AtomicConceptElement {
-    
+
     protected final Set<Individual> m_knownInstances;
     protected final Set<Individual> m_possibleInstances;
-    
+    /** the concept the element is created for, or null */
+    protected final AtomicConcept m_concept;
+    /** gets every individual added to the known or possible instances, or null */
+    protected final BiConsumer<Individual,AtomicConceptElement> m_onAdd;
+
     /**
      * @param known known
      * @param possible possible
      */
     public AtomicConceptElement(Set<Individual> known, Set<Individual> possible) {
+        m_concept=null;
+        m_onAdd=null;
         if (known==null)
             m_knownInstances=new HashSet<>();
-        else 
+        else
             m_knownInstances=known;
         if (possible==null)
             m_possibleInstances=new HashSet<>();
-        else 
+        else
             m_possibleInstances=possible;
+    }
+    /**
+     * @param concept the concept the element is for
+     * @param known known, copied, or null
+     * @param possible possible, copied, or null
+     * @param onAdd gets every individual added to the known or possible instances from now on,
+     *        including the given ones, also those added through {@link #getKnownInstances()} or
+     *        {@link #getPossibleInstances()}
+     */
+    public AtomicConceptElement(AtomicConcept concept,Set<Individual> known,Set<Individual> possible,BiConsumer<Individual,AtomicConceptElement> onAdd) {
+        m_concept=concept;
+        m_onAdd=onAdd;
+        m_knownInstances=new ReportingSet();
+        m_possibleInstances=new ReportingSet();
+        if (known!=null)
+            m_knownInstances.addAll(known);
+        if (possible!=null)
+            m_possibleInstances.addAll(possible);
+    }
+    /**
+     * @return the concept the element is created for, or null
+     */
+    public AtomicConcept getConcept() {
+        return m_concept;
+    }
+
+    /** A set of instances that passes the individuals added to it on to {@link #m_onAdd}. */
+    protected class ReportingSet extends HashSet<Individual> {
+        private static final long serialVersionUID=1L;
+
+        @Override
+        public boolean add(Individual individual) {
+            boolean added=super.add(individual);
+            if (added)
+                m_onAdd.accept(individual,AtomicConceptElement.this);
+            return added;
+        }
+        @Override
+        public boolean addAll(Collection<? extends Individual> individuals) {
+            boolean changed=false;
+            for (Individual individual : individuals)
+                changed|=add(individual);
+            return changed;
+        }
     }
     /**
      * @param individual individual
