@@ -7,6 +7,12 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.4.6.519-eccenca.6] 2026-10-24
+
+### Changed
+
+- With individuals referred to in class expressions (nominals), every test covers the whole ABox, and some steps did the work of a whole ABox again: classification read the possible subsumers off all nodes of the model of the ABox after every test, which it now does once per model; the model that avoids the possible class instances is kept as the model of the ABox that the following tests start from, instead of building that model again; and the tuple indexes keep their size when the tableau is cleared, instead of growing again from 16 buckets for every model. On 20,000 pizzas linked to their toppings, classification and realisation took 136 seconds, now 77 (classification 66 → 31, realisation 70 → 46). The results are the same.
+
 ## [1.4.6.519-eccenca.5] 2026-10-24
 
 ### Changed
