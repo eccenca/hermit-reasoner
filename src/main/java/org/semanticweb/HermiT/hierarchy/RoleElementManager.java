@@ -62,6 +62,11 @@ class RoleElementManager {
             m_knownRelations=new HashMap<>();
             m_possibleRelations=new HashMap<>();
         }
+        /** The role's hash code, which, unlike an identity hash code, doesn't depend on the JVM. */
+        @Override
+        public int hashCode() {
+            return m_role.hashCode();
+        }
         public AtomicRole getRole() {
             return m_role;
         }

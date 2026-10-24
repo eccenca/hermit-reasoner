@@ -1014,8 +1014,8 @@ public final class Tableau implements Serializable {
     protected Node createNewNodeRaw(DependencySet dependencySet,Node parent,NodeType nodeType,int treeDepth) {
         Node node;
         if (m_firstFreeNode==null) {
-            node=new Node(this);
             m_allocatedNodes++;
+            node=new Node(this);
         }
         else {
             node=m_firstFreeNode;

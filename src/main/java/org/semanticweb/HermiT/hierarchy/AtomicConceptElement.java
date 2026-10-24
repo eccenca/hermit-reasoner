@@ -90,6 +90,11 @@ public class AtomicConceptElement {
     public AtomicConcept getConcept() {
         return m_concept;
     }
+    /** The concept's hash code, which, unlike an identity hash code, doesn't depend on the JVM. */
+    @Override
+    public int hashCode() {
+        return m_concept==null ? 0 : m_concept.hashCode();
+    }
 
     /**
      * A set of instances that, once an element has it, passes the individuals added to it on to

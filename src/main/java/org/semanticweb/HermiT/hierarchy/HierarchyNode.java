@@ -20,6 +20,7 @@ package org.semanticweb.HermiT.hierarchy;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedList;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 /**HierarchyNode.
@@ -57,6 +58,14 @@ public class HierarchyNode<E> {
      */
     public E getRepresentative() {
         return m_representative;
+    }
+    /**
+     * The representative's hash code: the iteration order of the sets of nodes decides e.g. the
+     * order of the tests in realisation, and with identity hash codes it depended on the JVM.
+     */
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(m_representative);
     }
     /**
      * @param element element
