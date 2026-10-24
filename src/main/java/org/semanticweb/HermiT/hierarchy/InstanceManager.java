@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +108,18 @@ public class InstanceManager {
     protected final ExtensionTable.Retrieval m_binaryRetrieval1Bound;
     protected final ExtensionTable.Retrieval m_ternaryRetrieval1Bound;
     protected int m_currentIndividualIndex=0;
+    /**
+     * for each individual, the elements it has been added to as a known or possible instance (it
+     * may have been removed since): the search for its types, and the check whether it is known
+     * below a concept, go through these instead of the whole hierarchy, which took time
+     * quadratic in the number of individuals and concepts
+     */
+    protected final Map<Individual,Set<AtomicConceptElement>> m_individualToElements=new HashMap<>();
+    /**
+     * with the system property org.semanticweb.HermiT.verifyTypesIndex, every check that uses
+     * {@link #m_individualToElements} is compared with a search of the whole hierarchy
+     */
+    protected static final boolean VERIFY_TYPES_INDEX=Boolean.getBoolean("org.semanticweb.HermiT.verifyTypesIndex");
 
     /**
      * @param interruptFlag interruptFlag
@@ -140,7 +153,7 @@ public class InstanceManager {
             m_topConcept=AtomicConcept.THING;
             m_bottomConcept=AtomicConcept.NOTHING;
             m_conceptToElement=new HashMap<>();
-            m_conceptToElement.put(m_topConcept, new AtomicConceptElement(null, null));
+            m_conceptToElement.put(m_topConcept, newElement(m_topConcept, null, null));
             Graph<AtomicConcept> knownConceptSubsumptions=null;
             Set<AtomicConcept> atomicConcepts=null;
             if (atomicConceptHierarchy!=null)
@@ -279,7 +292,7 @@ public class InstanceManager {
                         if (possible!=null)
                             possible.removeAll(known);
                         if (!known.isEmpty()||possible!=null||representativeConcept==m_topConcept)
-                            m_conceptToElement.put(representativeConcept, new AtomicConceptElement(known, possible));
+                            m_conceptToElement.put(representativeConcept, newElement(representativeConcept, known, possible));
                     }
                 }
                 // clean up known and possibles
@@ -519,7 +532,7 @@ public class InstanceManager {
             if (!hasType) {
                 AtomicConceptElement topElement=m_conceptToElement.get(m_topConcept);
                 if (topElement==null) {
-                    topElement=new AtomicConceptElement(null, null);
+                    topElement=newElement(m_topConcept, null, null);
                     m_conceptToElement.put(m_topConcept, topElement);
                 }
                 topElement.m_knownInstances.add(ind);
@@ -666,7 +679,7 @@ public class InstanceManager {
                     AtomicConcept representative=node.getRepresentative();
                     AtomicConceptElement element=m_conceptToElement.get(representative);
                     if (element==null) {
-                        element=new AtomicConceptElement(null, null);
+                        element=newElement(representative, null, null);
                         m_conceptToElement.put(representative, element);
                     }
                     hasBeenAdded=true;
@@ -796,16 +809,101 @@ public class InstanceManager {
         }
         return completedSteps;
     }
-    protected void addKnownConceptInstance(HierarchyNode<AtomicConcept> currentNode, AtomicConceptElement element, Individual instance) {
-        Set<HierarchyNode<AtomicConcept>> nodes=currentNode.getDescendantNodes();
-        for (HierarchyNode<AtomicConcept> node : nodes) {
-            AtomicConceptElement descendantElement=m_conceptToElement.get(node.getRepresentative());
-            if (descendantElement!=null && descendantElement.m_knownInstances.contains(instance))
-                return;
+    /**
+     * @param concept the concept the element is stored for in {@link #m_conceptToElement}
+     * @param known known instances, copied, or null
+     * @param possible possible instances, copied, or null
+     * @return a new element that records its instances in {@link #m_individualToElements}
+     */
+    protected AtomicConceptElement newElement(AtomicConcept concept,Set<Individual> known,Set<Individual> possible) {
+        return new AtomicConceptElement(concept,known,possible,(individual,element)->m_individualToElements.computeIfAbsent(individual,key->new HashSet<>()).add(element));
+    }
+    /**
+     * @param individual individual
+     * @return the nodes of the hierarchy whose representative's element has the individual as a
+     *         known or possible instance
+     */
+    protected List<HierarchyNode<AtomicConcept>> getNodesWithInstance(Individual individual) {
+        List<HierarchyNode<AtomicConcept>> result=new ArrayList<>();
+        Set<AtomicConceptElement> elements=m_individualToElements.get(individual);
+        if (elements!=null) {
+            for (Iterator<AtomicConceptElement> iterator=elements.iterator();iterator.hasNext();) {
+                AtomicConceptElement element=iterator.next();
+                // an element that gets the individual again records it again
+                if (!element.isKnown(individual) && !element.isPossible(individual))
+                    iterator.remove();
+                else if (m_conceptToElement.get(element.getConcept())==element) {
+                    HierarchyNode<AtomicConcept> node=m_currentConceptHierarchy.getNodeForElement(element.getConcept());
+                    if (node!=null && node.getRepresentative().equals(element.getConcept()))
+                        result.add(node);
+                }
+            }
+        }
+        if (VERIFY_TYPES_INDEX) {
+            Set<HierarchyNode<AtomicConcept>> expected=new HashSet<>();
+            for (HierarchyNode<AtomicConcept> node : m_currentConceptHierarchy.getAllNodesSet()) {
+                AtomicConceptElement element=m_conceptToElement.get(node.getRepresentative());
+                if (element!=null && (element.isKnown(individual) || element.isPossible(individual)))
+                    expected.add(node);
+            }
+            if (!expected.equals(new HashSet<>(result)))
+                throw new IllegalStateException("Nodes with instance "+individual+": index "+result+", hierarchy "+expected);
+        }
+        return result;
+    }
+    /**
+     * @param node node
+     * @param ancestor ancestor
+     * @return true if ANCESTOR is NODE or one of its ancestors
+     */
+    protected static boolean isAtOrBelow(HierarchyNode<AtomicConcept> node,HierarchyNode<AtomicConcept> ancestor) {
+        if (node==ancestor)
+            return true;
+        Set<HierarchyNode<AtomicConcept>> visited=new HashSet<>();
+        Queue<HierarchyNode<AtomicConcept>> toVisit=new LinkedList<>(node.getParentNodes());
+        while (!toVisit.isEmpty()) {
+            HierarchyNode<AtomicConcept> current=toVisit.poll();
+            if (current==ancestor)
+                return true;
+            if (visited.add(current))
+                toVisit.addAll(current.getParentNodes());
+        }
+        return false;
+    }
+    /**
+     * @param currentNode node
+     * @param instance individual
+     * @param orPossible true to look for a possible instance too
+     * @return true if the element of CURRENTNODE or of one of its descendants has INSTANCE as a
+     *         known instance, or with ORPOSSIBLE as a possible one
+     */
+    protected boolean isInstanceAtOrBelow(HierarchyNode<AtomicConcept> currentNode,Individual instance,boolean orPossible) {
+        boolean result=false;
+        for (HierarchyNode<AtomicConcept> node : getNodesWithInstance(instance)) {
+            AtomicConceptElement element=m_conceptToElement.get(node.getRepresentative());
+            if ((element.isKnown(instance) || (orPossible && element.isPossible(instance))) && isAtOrBelow(node,currentNode)) {
+                result=true;
+                break;
+            }
             m_interruptFlag.checkInterrupt();
         }
+        if (VERIFY_TYPES_INDEX) {
+            boolean expected=false;
+            for (HierarchyNode<AtomicConcept> node : currentNode.getDescendantNodes()) {
+                AtomicConceptElement element=m_conceptToElement.get(node.getRepresentative());
+                if (element!=null && (element.m_knownInstances.contains(instance) || (orPossible && element.m_possibleInstances.contains(instance))))
+                    expected=true;
+            }
+            if (result!=expected)
+                throw new IllegalStateException("Instance "+instance+" at or below "+currentNode+": index "+result+", hierarchy "+expected);
+        }
+        return result;
+    }
+    protected void addKnownConceptInstance(HierarchyNode<AtomicConcept> currentNode, AtomicConceptElement element, Individual instance) {
+        if (isInstanceAtOrBelow(currentNode,instance,false))
+            return;
         element.m_knownInstances.add(instance);
-        nodes=currentNode.getAncestorNodes();
+        Set<HierarchyNode<AtomicConcept>> nodes=currentNode.getAncestorNodes();
         nodes.remove(currentNode);
         for (HierarchyNode<AtomicConcept> node : nodes) {
             AtomicConceptElement ancestorElement=m_conceptToElement.get(node.getRepresentative());
@@ -816,15 +914,10 @@ public class InstanceManager {
         }
     }
     protected void addPossibleConceptInstance(HierarchyNode<AtomicConcept> currentNode, AtomicConceptElement element, Individual instance) {
-        Set<HierarchyNode<AtomicConcept>> nodes=currentNode.getDescendantNodes();
-        for (HierarchyNode<AtomicConcept> node : nodes) {
-            AtomicConceptElement descendantElement=m_conceptToElement.get(node.getRepresentative());
-            if (descendantElement!=null && (descendantElement.m_knownInstances.contains(instance) || descendantElement.m_possibleInstances.contains(instance)))
-                return;
-            m_interruptFlag.checkInterrupt();
-        }
+        if (isInstanceAtOrBelow(currentNode,instance,true))
+            return;
         element.m_possibleInstances.add(instance);
-        nodes=currentNode.getAncestorNodes();
+        Set<HierarchyNode<AtomicConcept>> nodes=currentNode.getAncestorNodes();
         nodes.remove(currentNode);
         for (HierarchyNode<AtomicConcept> node : nodes) {
             AtomicConceptElement ancestorElement=m_conceptToElement.get(node.getRepresentative());
@@ -937,7 +1030,7 @@ public class InstanceManager {
                             if (parentElement==null) {
                                 // a set of its own: the parents' possible instances are checked
                                 // and cleared one by one, so a shared set lost them for the rest
-                                parentElement=new AtomicConceptElement(null, new HashSet<>(nonInstances));
+                                parentElement=newElement(parentRepresentative, null, nonInstances);
                                 m_conceptToElement.put(parentRepresentative, parentElement);
                             }
                             else if (parentRepresentative.equals(m_topConcept))
@@ -1020,8 +1113,24 @@ public class InstanceManager {
         Set<HierarchyNode<AtomicConcept>> queued=new HashSet<>();
         Set<HierarchyNode<AtomicConcept>> aboveResult=new HashSet<>();
         Set<HierarchyNode<AtomicConcept>> visited=new HashSet<>();
-        toProcess.add(m_currentConceptHierarchy.m_bottomNode);
-        queued.add(m_currentConceptHierarchy.m_bottomNode);
+        // The search went up from the bottom node through the whole hierarchy, for every
+        // individual. It now starts at the nodes that have the individual as a known or possible
+        // instance: the others hold no type of it, and a refuted possible type is passed on to the
+        // parents, which the search reaches from the node. As from the bottom, nodes below others
+        // go first, so that the types found there prune the nodes above them.
+        List<HierarchyNode<AtomicConcept>> start=getNodesWithInstance(individual);
+        Map<HierarchyNode<AtomicConcept>,Integer> startBelow=new HashMap<>();
+        for (HierarchyNode<AtomicConcept> node : start) {
+            int below=0;
+            for (HierarchyNode<AtomicConcept> other : start)
+                if (other!=node && isAtOrBelow(other,node))
+                    below++;
+            startBelow.put(node,below);
+        }
+        start.sort(Comparator.comparing(startBelow::get));
+        for (HierarchyNode<AtomicConcept> node : start)
+            if (queued.add(node))
+                toProcess.add(node);
         while (!toProcess.isEmpty()) {
             HierarchyNode<AtomicConcept> current=toProcess.remove();
             queued.remove(current);
@@ -1042,7 +1151,7 @@ public class InstanceManager {
                             AtomicConcept parentRepresentative=parent.getRepresentative();
                             AtomicConceptElement parentElement=m_conceptToElement.get(parentRepresentative);
                             if (parentElement==null) {
-                                parentElement=new AtomicConceptElement(null, null);
+                                parentElement=newElement(parentRepresentative, null, null);
                                 m_conceptToElement.put(parentRepresentative,parentElement);
                             }
                             parentElement.addPossible(individual);
@@ -1117,7 +1226,7 @@ public class InstanceManager {
                     AtomicConcept parentConcept=parent.getRepresentative();
                     AtomicConceptElement parentElement=m_conceptToElement.get(parentConcept);
                     if (parentElement==null) {
-                        parentElement=new AtomicConceptElement(null, null);
+                        parentElement=newElement(parentConcept, null, null);
                         m_conceptToElement.put(parentConcept, parentElement);
                     }
                     parentElement.addPossible(individual);
@@ -1189,7 +1298,7 @@ public class InstanceManager {
                             AtomicConcept parentConcept=parent.getRepresentative();
                             AtomicConceptElement parentElement=m_conceptToElement.get(parentConcept);
                             if (parentElement==null) {
-                                parentElement=new AtomicConceptElement(null, null);
+                                parentElement=newElement(parentConcept, null, null);
                                 m_conceptToElement.put(parentConcept, parentElement);
                             }
                             parentElement.addPossible(possibleInstance);
@@ -1524,7 +1633,7 @@ public class InstanceManager {
                     element.m_possibleInstances.remove(individual);
                     for (HierarchyNode<AtomicConcept> parent : hierarchyNode.getParentNodes()) {
                         AtomicConcept parentConcept=parent.getRepresentative();
-                        AtomicConceptElement parentElement=m_conceptToElement.computeIfAbsent(parentConcept,key->new AtomicConceptElement(null,null));
+                        AtomicConceptElement parentElement=m_conceptToElement.computeIfAbsent(parentConcept,key->newElement(key,null,null));
                         if (parentConcept.equals(m_topConcept))
                             parentElement.m_knownInstances.add(individual);
                         else if (parentElement.isKnown(individual))
@@ -1603,7 +1712,7 @@ public class InstanceManager {
                     AtomicConcept ancestor=ancestorNode.getRepresentative();
                     if (ancestorNode==hierarchyNode || ancestor.equals(m_topConcept))
                         continue;
-                    AtomicConceptElement ancestorElement=m_conceptToElement.computeIfAbsent(ancestor,key->new AtomicConceptElement(null,null));
+                    AtomicConceptElement ancestorElement=m_conceptToElement.computeIfAbsent(ancestor,key->newElement(key,null,null));
                     if (!ancestorElement.isKnown(individual) && holdsInEveryModel(extensionManager,ancestor,node))
                         addKnownConceptInstance(ancestorNode,ancestorElement,individual);
                 }
