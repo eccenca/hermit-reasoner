@@ -7,8 +7,8 @@ It is based on the `master` branch of owlcs/hermit-reasoner at df7e00b9, which i
 ## Branches
 
 - `master`: upstream, unchanged.
-- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `fixes`; two of them build on another change to the same code, which their commit messages name.
-- `fixes`: `run-wg-tests` with all changes merged, plus this README and the changelog. Releases of the fork are built from here.
+- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `develop`; two of them build on another change to the same code, which their commit messages name.
+- `develop`: `run-wg-tests` with all changes merged, plus this README and the changelog. Releases of the fork are built from here.
 
 ## Versions
 
