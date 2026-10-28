@@ -1396,6 +1396,11 @@ public class Reasoner implements OWLReasoner {
         checkPreConditions(propertyExpression);
         if (!m_isConsistent.booleanValue())
             return true;
+        Role role=H(propertyExpression);
+        if (hasExplicitRoleFacts(role)) {
+            Individual freshIndividual=Individual.createAnonymous("fresh-individual");
+            return !isSatisfiableWithRoleFacts(Collections.emptySet(),Collections.singleton(role.getRoleAssertion(freshIndividual,freshIndividual)),"reflexivity of {0}",role);
+        }
         OWLDataFactory factory=getDataFactory();
         OWLClass pseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL);
         OWLClassExpression allNotPseudoNominal=factory.getOWLObjectAllValuesFrom(propertyExpression,pseudoNominal.getObjectComplementOf());
@@ -1411,6 +1416,15 @@ public class Reasoner implements OWLReasoner {
         checkPreConditions(propertyExpression);
         if (!m_isConsistent.booleanValue())
             return true;
+        Role role=H(propertyExpression);
+        if (hasExplicitRoleFacts(role)) {
+            Individual freshIndividualA=Individual.createAnonymous("fresh-individual-A");
+            Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
+            Set<Atom> positiveFacts=new HashSet<>();
+            positiveFacts.add(role.getRoleAssertion(freshIndividualA,freshIndividualB));
+            positiveFacts.add(role.getRoleAssertion(freshIndividualB,freshIndividualA));
+            return !isSatisfiableWithRoleFacts(positiveFacts,Collections.emptySet(),"asymmetry of {0}",role);
+        }
         OWLDataFactory factory=getDataFactory();
         OWLIndividual freshIndividualA=factory.getOWLAnonymousIndividual("fresh-individual-A");
         OWLIndividual freshIndividualB=factory.getOWLAnonymousIndividual("fresh-individual-B");
@@ -1425,6 +1439,12 @@ public class Reasoner implements OWLReasoner {
         checkPreConditions(propertyExpression);
         if (!m_isConsistent.booleanValue() || propertyExpression.getNamedProperty().isOWLTopObjectProperty())
             return true;
+        Role role=H(propertyExpression);
+        if (hasExplicitRoleFacts(role)) {
+            Individual freshIndividualA=Individual.createAnonymous("fresh-individual-A");
+            Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
+            return !isSatisfiableWithRoleFacts(Collections.singleton(role.getRoleAssertion(freshIndividualA,freshIndividualB)),Collections.singleton(role.getRoleAssertion(freshIndividualB,freshIndividualA)),"symmetry of {0}",role);
+        }
         OWLDataFactory factory=getDataFactory();
         OWLClass pseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL);
         OWLClassExpression allNotPseudoNominal=factory.getOWLObjectAllValuesFrom(propertyExpression,pseudoNominal.getObjectComplementOf());
@@ -1442,6 +1462,16 @@ public class Reasoner implements OWLReasoner {
         checkPreConditions(propertyExpression);
         if (!m_isConsistent.booleanValue())
             return true;
+        Role role=H(propertyExpression);
+        if (hasExplicitRoleFacts(role)) {
+            Individual freshIndividualA=Individual.createAnonymous("fresh-individual-A");
+            Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
+            Individual freshIndividualC=Individual.createAnonymous("fresh-individual-C");
+            Set<Atom> positiveFacts=new HashSet<>();
+            positiveFacts.add(role.getRoleAssertion(freshIndividualA,freshIndividualB));
+            positiveFacts.add(role.getRoleAssertion(freshIndividualB,freshIndividualC));
+            return !isSatisfiableWithRoleFacts(positiveFacts,Collections.singleton(role.getRoleAssertion(freshIndividualA,freshIndividualC)),"transitivity of {0}",role);
+        }
         OWLDataFactory factory=getDataFactory();
         OWLClass pseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL);
         OWLClassExpression allNotPseudoNominal=factory.getOWLObjectAllValuesFrom(propertyExpression,pseudoNominal.getObjectComplementOf());
@@ -1456,6 +1486,22 @@ public class Reasoner implements OWLReasoner {
         boolean result=tableau.isSatisfiable(true,null,null,null,null,null,new ReasoningTaskDescription(true,"transitivity of {0}",H(propertyExpression)));
         tableau.clearAdditionalDLOntology();
         return !result;
+    }
+    /**
+     * Tests the characteristics of a simple object property with role facts on fresh individuals,
+     * as the disjointness of properties is tested, instead of an additional ontology: a test with
+     * an additional ontology is done from scratch over the whole ABox if the ABox has nominals,
+     * and makes the model of the ABox be built again for the tests after it. A simple property's
+     * role facts are all derived explicitly, so a negative role fact clashes with every way of
+     * deriving the fact, as the fresh concept of the additional ontology does. The top and bottom
+     * properties are left to the additional ontology too.
+     */
+    protected boolean hasExplicitRoleFacts(Role role) {
+        return !m_dlOntology.isComplexObjectRole(role) && !AtomicRole.TOP_OBJECT_ROLE.equals(role) && !AtomicRole.BOTTOM_OBJECT_ROLE.equals(role)
+            && !InverseRole.create(AtomicRole.TOP_OBJECT_ROLE).equals(role) && !InverseRole.create(AtomicRole.BOTTOM_OBJECT_ROLE).equals(role);
+    }
+    protected boolean isSatisfiableWithRoleFacts(Set<Atom> positiveFacts,Set<Atom> negativeFacts,String description,Role role) {
+        return getTableau().isSatisfiable(false,positiveFacts,negativeFacts,null,null,null,new ReasoningTaskDescription(true,description,role));
     }
     protected HierarchyNode<Role> getHierarchyNode(OWLObjectPropertyExpression propertyExpression) {
         checkPreConditions(propertyExpression);
