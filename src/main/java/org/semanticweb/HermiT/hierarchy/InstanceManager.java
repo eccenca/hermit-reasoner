@@ -1353,6 +1353,11 @@ public class InstanceManager {
         RoleElement representativeElement=node.getRepresentative();
         if (representativeElement.isKnown(individual1, individual2) || representativeElement.equals(m_topRoleElement))
             return true;
+        // the sub-properties first: a pair that isn't an instance of one of them becomes a possible
+        // instance of this property
+        for (HierarchyNode<RoleElement> child : node.getChildNodes())
+            if (hasObjectRoleRelationship(child,individual1,individual2))
+                return true;
         List<Individual> individuals=Arrays.asList(m_individuals);
         boolean containsUnknown=!individuals.contains(individual1) || !individuals.contains(individual2);
         if (representativeElement.isPossible(individual1,individual2) || containsUnknown) {
@@ -1365,10 +1370,6 @@ public class InstanceManager {
                 for (HierarchyNode<RoleElement> parent : node.getParentNodes())
                     parent.getRepresentative().addPossible(individual1,individual2);
         }
-        else
-            for (HierarchyNode<RoleElement> child : node.getChildNodes())
-                if (hasObjectRoleRelationship(child,individual1,individual2))
-                    return true;
         return false;
     }
     /**
@@ -1394,6 +1395,9 @@ public class InstanceManager {
                 }
             return;
         }
+        // the sub-properties first, as for the values
+        for (HierarchyNode<RoleElement> child : node.getChildNodes())
+            getObjectPropertyInstances(child,result);
         Map<Individual,Set<Individual>> possibleInstances=representativeElement.getPossibleRelations();
         for (Individual possibleInstance : new ArrayList<>(possibleInstances.keySet())) {
             for (Individual possibleSuccessor : new ArrayList<>(possibleInstances.get(possibleInstance))) {
@@ -1422,8 +1426,6 @@ public class InstanceManager {
                     result.put(instance1, successors);
             }
         });
-        for (HierarchyNode<RoleElement> child : node.getChildNodes())
-            getObjectPropertyInstances(child, result);
     }
     /**
      * @param role role
@@ -1455,6 +1457,9 @@ public class InstanceManager {
                     result.add(ind);
             return;
         }
+        // the sub-properties first, as for the values
+        for (HierarchyNode<RoleElement> child : node.getChildNodes())
+            getObjectPropertySubjects(child, object, result);
         Map<Individual,Set<Individual>> relevantRelations=representativeElement.getKnownRelations();
         for (Individual subject : new ArrayList<>(relevantRelations.keySet())) {
             if (isResultRelevantIndividual(subject) && relevantRelations.get(subject).contains(object))
@@ -1466,12 +1471,10 @@ public class InstanceManager {
                 representativeElement.setToKnown(possibleSubject,object);
                 result.add(possibleSubject);
             }
-            else
+            else if (relevantRelations.get(possibleSubject).contains(object))
                 for (HierarchyNode<RoleElement> parent : node.getParentNodes())
                     parent.getRepresentative().addPossible(possibleSubject,object);
         }
-        for (HierarchyNode<RoleElement> child : node.getChildNodes())
-            getObjectPropertySubjects(child, object, result);
     }
     protected void getObjectPropertyValues(HierarchyNode<RoleElement> node, Individual subject, Set<Individual> result) {
         RoleElement representativeElement=node.getRepresentative();
@@ -1481,6 +1484,11 @@ public class InstanceManager {
                     result.add(ind);
             return;
         }
+        // the sub-properties first: a possible successor that isn't one of a sub-property becomes a
+        // possible one of this property, which it then tests too; with this property first, it
+        // was only found by the next query
+        for (HierarchyNode<RoleElement> child : node.getChildNodes())
+            getObjectPropertyValues(child, subject, result);
         Set<Individual> possibleSuccessors=representativeElement.getPossibleRelations().get(subject);
         if (possibleSuccessors!=null) {
             for (Individual possibleSuccessor : new HashSet<>(possibleSuccessors)) {
@@ -1497,8 +1505,6 @@ public class InstanceManager {
                 if (isResultRelevantIndividual(successor))
                     result.add(successor);
         }
-        for (HierarchyNode<RoleElement> child : node.getChildNodes())
-            getObjectPropertyValues(child, subject, result);
     }
     /**
      * @param individual individual
