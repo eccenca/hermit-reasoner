@@ -1,0 +1,128 @@
+package org.semanticweb.HermiT.bugs;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
+
+import org.junit.Test;
+import org.semanticweb.HermiT.Configuration;
+import org.semanticweb.HermiT.Reasoner;
+import org.semanticweb.HermiT.monitor.TableauMonitorAdapter;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.*;
+import org.semanticweb.owlapi.reasoner.InferenceType;
+
+/**
+ * The symmetry, asymmetry, transitivity and reflexivity of an object property were tested with an
+ * additional ontology, which, with nominals, made each test go over the whole ABox from scratch and
+ * the next test build the model of the ABox again. A simple property's characteristics are now
+ * tested with role facts on the model of the ABox; the others still with the additional ontology.
+ */
+public class PropertyCharacteristicsTest {
+
+    private static final String NS = "urn:test#";
+
+    private final OWLDataFactory df = OWLManager.getOWLDataFactory();
+
+    private OWLObjectProperty p(String name) {
+        return df.getOWLObjectProperty(IRI.create(NS + name));
+    }
+
+    private OWLClass c(String name) {
+        return df.getOWLClass(IRI.create(NS + name));
+    }
+
+    private OWLOntology ontology() throws OWLOntologyCreationException {
+        OWLOntology ont = OWLManager.createOWLOntologyManager().createOntology(IRI.create("urn:test"));
+        // nominals, so that tests start from the model of the ABox
+        OWLNamedIndividual italy = df.getOWLNamedIndividual(IRI.create(NS + "italy"));
+        ont.add(df.getOWLEquivalentClassesAxiom(c("Italian"), df.getOWLObjectHasValue(p("from"), italy)));
+        for (int i = 0; i < 20; i++) {
+            OWLNamedIndividual x = df.getOWLNamedIndividual(IRI.create(NS + "x" + i));
+            ont.add(df.getOWLClassAssertionAxiom(df.getOWLObjectUnionOf(c("A"), c("B")), x));
+            ont.add(df.getOWLObjectPropertyAssertionAxiom(p("plain"), x, df.getOWLNamedIndividual(IRI.create(NS + "x" + (i + 1) % 20))));
+            if (i % 3 == 0)
+                ont.add(df.getOWLObjectPropertyAssertionAxiom(p("from"), x, italy));
+        }
+        ont.add(df.getOWLDisjointClassesAxiom(c("A"), c("B")));
+        // stated
+        ont.add(df.getOWLSymmetricObjectPropertyAxiom(p("symmetric")));
+        ont.add(df.getOWLAsymmetricObjectPropertyAxiom(p("asymmetric")));
+        ont.add(df.getOWLReflexiveObjectPropertyAxiom(p("reflexive")));
+        // entailed: its own inverse is symmetric
+        ont.add(df.getOWLInverseObjectPropertiesAxiom(p("ownInverse"), p("ownInverse")));
+        // entailed: from A to B, which are disjoint, so it is asymmetric and (vacuously) transitive
+        ont.add(df.getOWLObjectPropertyDomainAxiom(p("aToB"), c("A")));
+        ont.add(df.getOWLObjectPropertyRangeAxiom(p("aToB"), c("B")));
+        // entailed: a super-property of a reflexive one is reflexive
+        ont.add(df.getOWLSubObjectPropertyOfAxiom(p("reflexive"), p("aboveReflexive")));
+        // not simple: tested with the additional ontology as before
+        ont.add(df.getOWLTransitiveObjectPropertyAxiom(p("transitive")));
+        ont.add(df.getOWLSubObjectPropertyOfAxiom(p("transitive"), p("aboveTransitive")));
+        return ont;
+    }
+
+    @Test
+    public void shouldGiveTheCharacteristics() throws OWLOntologyCreationException {
+        Reasoner reasoner = new Reasoner(new Configuration(), ontology());
+        assertTrue(reasoner.isConsistent());
+        String[] properties = { "plain", "from", "symmetric", "asymmetric", "reflexive", "ownInverse", "aToB", "aboveReflexive", "transitive", "aboveTransitive" };
+        String[] symmetric = { "symmetric", "ownInverse" };
+        String[] asymmetric = { "asymmetric", "aToB" };
+        String[] transitive = { "aToB", "transitive" };
+        String[] reflexive = { "reflexive", "aboveReflexive" };
+        for (String name : properties) {
+            OWLObjectProperty property = p(name);
+            assertEquals("symmetric " + name, contains(symmetric, name), reasoner.isEntailed(df.getOWLSymmetricObjectPropertyAxiom(property)));
+            assertEquals("asymmetric " + name, contains(asymmetric, name), reasoner.isEntailed(df.getOWLAsymmetricObjectPropertyAxiom(property)));
+            assertEquals("transitive " + name, contains(transitive, name), reasoner.isEntailed(df.getOWLTransitiveObjectPropertyAxiom(property)));
+            assertEquals("reflexive " + name, contains(reflexive, name), reasoner.isEntailed(df.getOWLReflexiveObjectPropertyAxiom(property)));
+            // and through the inverse
+            assertEquals("symmetric inverse of " + name, contains(symmetric, name), reasoner.isEntailed(df.getOWLSymmetricObjectPropertyAxiom(property.getInverseProperty())));
+            assertEquals("transitive inverse of " + name, contains(transitive, name), reasoner.isEntailed(df.getOWLTransitiveObjectPropertyAxiom(property.getInverseProperty())));
+        }
+        reasoner.dispose();
+    }
+
+    @Test
+    public void shouldTestSimplePropertiesOnTheModelOfTheABox() throws OWLOntologyCreationException {
+        // the verification does every test from scratch too
+        assumeFalse(Boolean.getBoolean("org.semanticweb.HermiT.verifyABoxModel"));
+        ClearCounter counter = new ClearCounter();
+        Configuration configuration = new Configuration();
+        configuration.monitor = counter;
+        Reasoner reasoner = new Reasoner(configuration, ontology());
+        assertTrue(reasoner.isConsistent());
+        reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        int clears = counter.clears;
+        for (String name : new String[] { "plain", "symmetric", "asymmetric", "reflexive", "ownInverse", "aToB" }) {
+            OWLObjectProperty property = p(name);
+            reasoner.isEntailed(df.getOWLSymmetricObjectPropertyAxiom(property));
+            reasoner.isEntailed(df.getOWLAsymmetricObjectPropertyAxiom(property));
+            reasoner.isEntailed(df.getOWLTransitiveObjectPropertyAxiom(property));
+            reasoner.isEntailed(df.getOWLReflexiveObjectPropertyAxiom(property));
+            reasoner.isEntailed(df.getOWLFunctionalObjectPropertyAxiom(property));
+            reasoner.isEntailed(df.getOWLIrreflexiveObjectPropertyAxiom(property));
+        }
+        // at most one build of the model of the ABox
+        assertTrue("clears: " + (counter.clears - clears), counter.clears - clears <= 1);
+        reasoner.dispose();
+    }
+
+    private static boolean contains(String[] names, String name) {
+        for (String n : names)
+            if (n.equals(name))
+                return true;
+        return false;
+    }
+
+    private static class ClearCounter extends TableauMonitorAdapter {
+        private static final long serialVersionUID = 1L;
+        int clears;
+
+        @Override
+        public void tableauCleared() {
+            clears++;
+        }
+    }
+}
