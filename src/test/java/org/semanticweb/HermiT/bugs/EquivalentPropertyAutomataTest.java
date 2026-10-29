@@ -16,7 +16,8 @@ import org.semanticweb.owlapi.reasoner.OWLReasoner;
  * The automata of equivalent properties are built for one representative: a property equivalent
  * to a transitive one got its automaton only if it had none of its own, and only after the others
  * were built, so a role chain with it used it as a single step, and with a transitive sub-property
- * of its own it wasn't transitive.
+ * of its own it wasn't transitive. A property declared the inverse of R counts as equivalent to the
+ * inverse of R: it didn't get the inverse paths of a transitive sub-property of R.
  */
 public class EquivalentPropertyAutomataTest {
 
@@ -56,6 +57,17 @@ public class EquivalentPropertyAutomataTest {
         assertEquals(true, transitive(reasoner, "p"));
         assertEquals(true, transitive(reasoner, "q"));
         assertEquals(true, transitive(reasoner, "r"));
+    }
+
+    @Test
+    public void shouldGiveADeclaredInverseTheInversePathsOfATransitiveSubProperty() throws OWLOntologyCreationException {
+        // q(a,b), q(b,c) give q(a,c), so r(a,c) and p(c,a) for p the inverse of r
+        assertEquals(false, reasoner("TransitiveObjectProperty(:q)", "SubObjectPropertyOf(:q :r)", "InverseObjectProperties(:p :r)",
+            "ObjectPropertyAssertion(:q :a :b)", "ObjectPropertyAssertion(:q :b :c)",
+            "ClassAssertion(ObjectAllValuesFrom(:p ObjectComplementOf(ObjectOneOf(:a))) :c)").isConsistent());
+        // and the inverse of an equivalent of a transitive property is transitive
+        assertEquals(true, transitive(reasoner("TransitiveObjectProperty(:p)", "EquivalentObjectProperties(:r :p)",
+            "InverseObjectProperties(:r :s)"), "s"));
     }
 
     @Test
