@@ -184,11 +184,94 @@ public class ObjectPropertyInclusionManager {
     }
     protected void createAutomata(Map<OWLObjectPropertyExpression,Automaton> automataByProperty,Set<OWLObjectPropertyExpression> complexObjectPropertyExpressions,Collection<List<OWLObjectPropertyExpression>> simpleObjectPropertyInclusions,Collection<ComplexObjectPropertyInclusion> complexObjectPropertyInclusions,
         Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> explicitInverses) {
+        Collection<List<OWLObjectPropertyExpression>> givenSimpleObjectPropertyInclusions=simpleObjectPropertyInclusions;
+        Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> givenEquivalentPropertiesMap=findEquivalentProperties(simpleObjectPropertyInclusions);
+        // regularity as given by the axioms
+        checkForRegularity(buildPropertyOrdering(simpleObjectPropertyInclusions,complexObjectPropertyInclusions,givenEquivalentPropertiesMap),givenEquivalentPropertiesMap);
+        // a property declared the inverse of R is equivalent to the inverse of R: with a transitive
+        // sub-property Q of R, P the inverse of R didn't have the inverse paths of Q
+        Collection<List<OWLObjectPropertyExpression>> inclusionsWithInverses=new ArrayList<>(simpleObjectPropertyInclusions);
+        explicitInverses.forEach((property,inverses)->{
+            for (OWLObjectPropertyExpression inverse : inverses)
+                if (!property.equals(inverse.getInverseProperty().getSimplified())) {
+                    inclusionsWithInverses.add(Arrays.asList(property,inverse.getInverseProperty().getSimplified()));
+                    inclusionsWithInverses.add(Arrays.asList(inverse.getInverseProperty().getSimplified(),property));
+                }
+        });
+        Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> originalEquivalentPropertiesMap=findEquivalentProperties(inclusionsWithInverses);
+        // The automata are built for one representative of each set of equivalent properties, from
+        // the inclusions with every property replaced by its representative, so that it gets the
+        // automata of all of them; the others get a copy of it at the end. The dependency graph has
+        // no edges between equivalent properties, so a property equivalent to a transitive one
+        // (or one with a role chain) got its automaton only if it had none of its own, and only
+        // after the others were built: e.g. with P equivalent to a transitive Q, a role chain with
+        // P used it as a single step, and with R equivalent to a transitive P and a transitive
+        // sub-property of R, R wasn't transitive. If the inclusions with the representatives
+        // aren't regular, the automata are built from the given ones as before.
+        Map<OWLObjectPropertyExpression,OWLObjectPropertyExpression> representatives=findRepresentatives(originalEquivalentPropertiesMap);
+        if (!representatives.isEmpty()) {
+            Collection<List<OWLObjectPropertyExpression>> simpleWithRepresentatives=new ArrayList<>();
+            for (List<OWLObjectPropertyExpression> inclusion : simpleObjectPropertyInclusions) {
+                OWLObjectPropertyExpression sub=representative(representatives,inclusion.get(0));
+                OWLObjectPropertyExpression sup=representative(representatives,inclusion.get(1));
+                if (sup.isAnonymous() && !inclusion.get(1).isAnonymous()) {
+                    // S [= inv(R) as inv(S) [= R, as the given inclusion had a named super-property
+                    sub=sub.getInverseProperty().getSimplified();
+                    sup=sup.getInverseProperty().getSimplified();
+                }
+                if (!sub.equals(sup))
+                    simpleWithRepresentatives.add(Arrays.asList(sub,sup));
+            }
+            Collection<ComplexObjectPropertyInclusion> complexWithRepresentatives=new ArrayList<>();
+            for (ComplexObjectPropertyInclusion inclusion : complexObjectPropertyInclusions) {
+                OWLObjectPropertyExpression[] subs=new OWLObjectPropertyExpression[inclusion.m_subObjectProperties.length];
+                for (int i=0;i<subs.length;i++)
+                    subs[i]=representative(representatives,inclusion.m_subObjectProperties[i]);
+                OWLObjectPropertyExpression sup=representative(representatives,inclusion.m_superObjectProperty);
+                if (sup.isAnonymous()) {
+                    // S1 o ... o Sn [= inv(R) as inv(Sn) o ... o inv(S1) [= R, the form of the given ones
+                    OWLObjectPropertyExpression[] inverted=new OWLObjectPropertyExpression[subs.length];
+                    for (int i=0;i<subs.length;i++)
+                        inverted[i]=subs[subs.length-1-i].getInverseProperty().getSimplified();
+                    subs=inverted;
+                    sup=sup.getInverseProperty().getSimplified();
+                }
+                complexWithRepresentatives.add(new ComplexObjectPropertyInclusion(subs,sup));
+            }
+            Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> inversesWithRepresentatives=new HashMap<>();
+            // a property declared the inverse of an equivalent one would be its own inverse: then
+            // the automata are built from the given inclusions; a declaration that only repeats the
+            // equivalence (P the inverse of R, with P equivalent to the inverse of R) is left out
+            boolean selfInverse=false;
+            for (Map.Entry<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> entry : explicitInverses.entrySet())
+                for (OWLObjectPropertyExpression inverse : entry.getValue()) {
+                    OWLObjectPropertyExpression property=representative(representatives,entry.getKey());
+                    OWLObjectPropertyExpression inverseRepresentative=representative(representatives,inverse);
+                    if (property.equals(inverseRepresentative))
+                        selfInverse=true;
+                    else if (!property.equals(inverseRepresentative.getInverseProperty().getSimplified()))
+                        inversesWithRepresentatives.computeIfAbsent(property,k->new HashSet<>()).add(inverseRepresentative);
+                }
+            Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> equivalentsWithRepresentatives=findEquivalentProperties(simpleWithRepresentatives);
+            boolean regular=!selfInverse;
+            if (regular)
+            try {
+                checkForRegularity(buildPropertyOrdering(simpleWithRepresentatives,complexWithRepresentatives,equivalentsWithRepresentatives),equivalentsWithRepresentatives);
+                regular=true;
+            }
+            catch (IllegalArgumentException e) {
+                regular=false;
+            }
+            if (regular) {
+                simpleObjectPropertyInclusions=simpleWithRepresentatives;
+                complexObjectPropertyInclusions=complexWithRepresentatives;
+                explicitInverses=inversesWithRepresentatives;
+            }
+        }
         Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> equivalentPropertiesMap=findEquivalentProperties(simpleObjectPropertyInclusions);
         Set<OWLObjectPropertyExpression> symmetricObjectProperties=findSymmetricProperties(simpleObjectPropertyInclusions);
         Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> inversePropertiesMap=buildInversePropertiesMap(simpleObjectPropertyInclusions, explicitInverses);
         Graph<OWLObjectPropertyExpression> propertyDependencyGraph=buildPropertyOrdering(simpleObjectPropertyInclusions,complexObjectPropertyInclusions,equivalentPropertiesMap);
-        checkForRegularity(propertyDependencyGraph,equivalentPropertiesMap);
 
         Graph<OWLObjectPropertyExpression> complexPropertiesDependencyGraph=propertyDependencyGraph.clone();
         Set<OWLObjectPropertyExpression> transitiveProperties=new HashSet<>();
@@ -212,9 +295,18 @@ public class ObjectPropertyInclusionManager {
         complexObjectPropertyExpressions.addAll(inverseOfComplexProperties);
 
         connectAllAutomata(automataByProperty,propertyDependencyGraph,inversePropertiesMap,individualAutomata,symmetricObjectProperties,transitiveProperties);
+        // the properties replaced by a representative get a copy of its automaton
+        if (simpleObjectPropertyInclusions!=givenSimpleObjectPropertyInclusions)
+            representatives.forEach((property,representative)->{
+                Automaton automaton=automataByProperty.get(representative);
+                if (automaton!=null && !automataByProperty.containsKey(property)) {
+                    automataByProperty.put(property,(Automaton)automaton.clone());
+                    complexObjectPropertyExpressions.add(property);
+                }
+            });
         Map<OWLObjectPropertyExpression,Automaton> individualAutomataForEquivRoles=new HashMap<>();
         automataByProperty.forEach((propExprWithAutomaton, autoOfPropExpr)->{
-            for (OWLObjectPropertyExpression equivProp : equivalentPropertiesMap.getOrDefault(propExprWithAutomaton, Collections.emptySet())) {
+            for (OWLObjectPropertyExpression equivProp : originalEquivalentPropertiesMap.getOrDefault(propExprWithAutomaton, Collections.emptySet())) {
                 if (!equivProp.equals(propExprWithAutomaton) && !automataByProperty.containsKey(equivProp)) {
                     Automaton automatonOfEquivalent=(Automaton)autoOfPropExpr.clone();
                     individualAutomataForEquivRoles.put(equivProp, automatonOfEquivalent);
@@ -231,6 +323,75 @@ public class ObjectPropertyInclusionManager {
             }
         });
         automataByProperty.putAll(individualAutomataForEquivRoles);
+        // A declared inverse of a property that isn't simple isn't simple either, but it got an
+        // automaton only if it had a complex sub-property of its own: e.g. with Q transitive,
+        // Q [= R and P the inverse of R, P(c,a) for Q(a,b), Q(b,c) was missed. It gets the mirrored
+        // automaton of its inverse (and its inverse the automaton itself).
+        Map<OWLObjectPropertyExpression,Automaton> automataOfDeclaredInverses=new HashMap<>();
+        boolean added=true;
+        while (added) {
+            added=false;
+            for (Map.Entry<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> entry : inversePropertiesMap.entrySet()) {
+                Automaton automaton=automataByProperty.get(entry.getKey());
+                if (automaton==null)
+                    automaton=automataOfDeclaredInverses.get(entry.getKey());
+                if (automaton==null)
+                    continue;
+                for (OWLObjectPropertyExpression inverse : entry.getValue())
+                    if (!automataByProperty.containsKey(inverse) && !automataOfDeclaredInverses.containsKey(inverse)) {
+                        automataOfDeclaredInverses.put(inverse,getMirroredCopy(automaton));
+                        complexObjectPropertyExpressions.add(inverse);
+                        if (!automataByProperty.containsKey(inverse.getInverseProperty()) && !automataOfDeclaredInverses.containsKey(inverse.getInverseProperty())) {
+                            automataOfDeclaredInverses.put(inverse.getInverseProperty(),(Automaton)automaton.clone());
+                            complexObjectPropertyExpressions.add(inverse.getInverseProperty());
+                        }
+                        added=true;
+                    }
+            }
+        }
+        automataByProperty.putAll(automataOfDeclaredInverses);
+    }
+    /**
+     * @param equivalentPropertiesMap the equivalent properties of each property
+     * @return the representative of each property that has equivalent ones (the least in the order of
+     *         OWL API), and the inverse of the representative for the inverses of their members
+     */
+    protected static Map<OWLObjectPropertyExpression,OWLObjectPropertyExpression> findRepresentatives(Map<OWLObjectPropertyExpression,Set<OWLObjectPropertyExpression>> equivalentPropertiesMap) {
+        Map<OWLObjectPropertyExpression,OWLObjectPropertyExpression> representatives=new HashMap<>();
+        List<OWLObjectPropertyExpression> properties=new ArrayList<>(equivalentPropertiesMap.keySet());
+        Collections.sort(properties);
+        for (OWLObjectPropertyExpression property : properties) {
+            Set<OWLObjectPropertyExpression> members=new TreeSet<>(equivalentPropertiesMap.get(property));
+            members.add(property);
+            // a set with a property and its inverse (symmetric) is left as it is
+            boolean symmetric=false;
+            for (OWLObjectPropertyExpression member : members)
+                if (members.contains(member.getInverseProperty().getSimplified()))
+                    symmetric=true;
+            if (symmetric)
+                continue;
+            // the representative of a member that has one already (e.g. as the inverse of a member
+            // of another set), so that equivalent properties have the same one
+            Set<OWLObjectPropertyExpression> existing=new HashSet<>();
+            for (OWLObjectPropertyExpression member : members)
+                if (representatives.containsKey(member))
+                    existing.add(representatives.get(member));
+            if (existing.size()>1)
+                continue;
+            OWLObjectPropertyExpression representative=existing.isEmpty() ? ((TreeSet<OWLObjectPropertyExpression>)members).first() : existing.iterator().next();
+            for (OWLObjectPropertyExpression member : members) {
+                representatives.put(member,representative);
+                OWLObjectPropertyExpression inverse=member.getInverseProperty().getSimplified();
+                if (!representatives.containsKey(inverse))
+                    representatives.put(inverse,representative.getInverseProperty().getSimplified());
+            }
+        }
+        // the representatives themselves map to themselves only implicitly
+        representatives.entrySet().removeIf(entry->entry.getKey().equals(entry.getValue()));
+        return representatives;
+    }
+    protected static OWLObjectPropertyExpression representative(Map<OWLObjectPropertyExpression,OWLObjectPropertyExpression> representatives,OWLObjectPropertyExpression property) {
+        return representatives.getOrDefault(property,property);
     }
     private static Set<OWLObjectPropertyExpression> findSymmetricProperties(Collection<List<OWLObjectPropertyExpression>> simpleObjectPropertyInclusions) {
         Set<OWLObjectPropertyExpression> symmetricProperties = new HashSet<>();
