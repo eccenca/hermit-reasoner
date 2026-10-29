@@ -21,10 +21,12 @@ package org.semanticweb.HermiT;
 import static org.semanticweb.owlapi.util.OWLAPIStreamUtils.*;
 
 import java.io.PrintWriter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -948,9 +950,14 @@ public class Reasoner implements OWLReasoner {
         }
         else if (classExpression instanceof OWLClass) {
             HierarchyNode<AtomicConcept> node=getHierarchyNode(classExpression);
-            if (node==null || node==m_atomicConceptHierarchy.getTopNode()) {
+            if (node==null) {
                 // fresh concept
                 return new OWLClassNodeSet(getDataFactory().getOWLNothing());
+            }
+            else if (node==m_atomicConceptHierarchy.getTopNode()) {
+                // equivalent to owl:Thing, so as owl:Thing disjoint with the unsatisfiable classes,
+                // not only with owl:Nothing
+                return atomicConceptHierarchyNodesToNodeSet(Collections.singleton(m_atomicConceptHierarchy.getBottomNode()));
             }
             else if (node==m_atomicConceptHierarchy.getBottomNode())
                 return atomicConceptHierarchyNodesToNodeSet(node.getAncestorNodes());
@@ -973,25 +980,63 @@ public class Reasoner implements OWLReasoner {
             return new OWLClassNodeSet(result);
         }
     }
+    /**
+     * The topmost nodes of classes disjoint with the class of the given node: a class D is disjoint
+     * with C iff a fresh individual can't be an instance of both, which is tested with per-test
+     * facts as the disjointness of properties is, on the model of the ABox if there is one. If D is
+     * disjoint with C, so are its descendants; if not, its children are tested. C's ancestors and
+     * descendants aren't disjoint with it. This used to classify the complement of C as a query
+     * concept, whose definition, an additional ontology, applied to every individual: with nominals
+     * the model of the ABox was built again with it for every class, e.g. with a disjunction at
+     * every pizza for pizza's NonVegetarianPizza, which didn't finish for 100 pizzas.
+     *
+     * @param node the node of the class
+     * @return the topmost nodes of the classes disjoint with it, or the bottom node if there are none
+     */
     protected Set<HierarchyNode<AtomicConcept>> getDisjointConceptNodes(HierarchyNode<AtomicConcept> node) {
         if (m_directDisjointClasses.containsKey(node))
             return m_directDisjointClasses.get(node);
-        else {
-            OWLDataFactory factory=getDataFactory();
-            OWLClassExpression negated=factory.getOWLObjectComplementOf(factory.getOWLClass(IRI.create(node.getRepresentative().getIRI())));
-            HierarchyNode<AtomicConcept> equivalentToComplement=getHierarchyNode(negated);
-            for (AtomicConcept equiv : equivalentToComplement.getEquivalentElements()) {
-                if (!Prefixes.isInternalIRI(equiv.getIRI())) {
-                    HierarchyNode<AtomicConcept> rootDisjoint=m_atomicConceptHierarchy.getNodeForElement(equiv);
-                    Set<HierarchyNode<AtomicConcept>> result=Collections.singleton(rootDisjoint);
-                    m_directDisjointClasses.put(node,result);
-                    return result;
-                }
+        AtomicConcept concept=node.getRepresentative();
+        Set<HierarchyNode<AtomicConcept>> ancestors=node.getAncestorNodes();
+        Set<HierarchyNode<AtomicConcept>> descendants=node.getDescendantNodes();
+        HierarchyNode<AtomicConcept> bottom=m_atomicConceptHierarchy.getBottomNode();
+        Individual freshIndividual=Individual.createAnonymous("fresh-individual");
+        Tableau tableau=getTableau();
+        Set<HierarchyNode<AtomicConcept>> disjoint=new HashSet<>();
+        Set<HierarchyNode<AtomicConcept>> visited=new HashSet<>();
+        Deque<HierarchyNode<AtomicConcept>> toTest=new ArrayDeque<>(m_atomicConceptHierarchy.getTopNode().getChildNodes());
+        while (!toTest.isEmpty()) {
+            HierarchyNode<AtomicConcept> candidate=toTest.poll();
+            if (candidate==bottom || descendants.contains(candidate) || !visited.add(candidate))
+                continue;
+            boolean isDisjoint=false;
+            if (!ancestors.contains(candidate)) {
+                Set<Atom> facts=new HashSet<>();
+                facts.add(Atom.create(concept,freshIndividual));
+                facts.add(Atom.create(candidate.getRepresentative(),freshIndividual));
+                isDisjoint=!tableau.isSatisfiable(false,facts,null,null,null,null,new ReasoningTaskDescription(true,"disjointness of {0} and {1}",concept,candidate.getRepresentative()));
             }
-            Set<HierarchyNode<AtomicConcept>> result=equivalentToComplement.getChildNodes();
-            m_directDisjointClasses.put(node,result);
-            return result;
+            if (isDisjoint)
+                disjoint.add(candidate);
+            else
+                toTest.addAll(candidate.getChildNodes());
         }
+        // only the topmost ones: a node reached on another path below a disjoint one
+        Set<HierarchyNode<AtomicConcept>> result=new HashSet<>();
+        for (HierarchyNode<AtomicConcept> candidate : disjoint) {
+            boolean topmost=true;
+            for (HierarchyNode<AtomicConcept> ancestor : candidate.getAncestorNodes())
+                if (ancestor!=candidate && disjoint.contains(ancestor)) {
+                    topmost=false;
+                    break;
+                }
+            if (topmost)
+                result.add(candidate);
+        }
+        if (result.isEmpty())
+            result.add(bottom);
+        m_directDisjointClasses.put(node,result);
+        return result;
     }
     /**
      * Precompute disjoint classes.
