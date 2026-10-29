@@ -7,6 +7,22 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- With individuals referred to in class expressions (nominals), the symmetry, asymmetry, transitivity and reflexivity of an object property were each tested with an additional ontology, from scratch over the whole ABox, and the next test built the model of the ABox again: the characteristics of all properties took 13.5 seconds on 800 pizzas linked to their toppings. For a simple property they are now tested with role facts on fresh individuals on the model of the ABox, as the disjointness of properties already is: 5.4 seconds. Properties that aren't simple (e.g. transitive ones) are still tested with the additional ontology.
+- The classes disjoint with a class C were found by classifying the complement of C as a query concept, whose definition applied to every individual: with nominals, the model of the ABox was built again for every class, and the disjoint classes of all classes didn't finish in 10 minutes on wine, food or 100 pizzas. A class is now tested for being disjoint with C by whether a fresh individual can be an instance of both, on the model of the ABox, from the top of the hierarchy down: wine 4.9 seconds, food 6.4, 4,000 pizzas 7.6.
+- Two tests are adapted to the OWL API 5.5.1, which prints the operands of `HasKey` and `DataOneOf` without a space before the closing parenthesis and can't load an empty `owl:unionOf` or `owl:intersectionOf` (OWLLink test 11 is left out).
+
+### Fixed
+
+- A property equivalent to a non-simple one (e.g. transitive) got an automaton only if it had none of its own, and a property declared the inverse of another one only got an automaton from its own sub-properties, so that inferences were missed: with P equivalent to a transitive Q and the chain P o R ⊑ T, P(a,b), P(b,c), R(c,d) gave no T(a,d); a property equivalent to a transitive one wasn't transitive if it had a transitive sub-property of its own; and with Q transitive, Q ⊑ R and P the inverse of R, P(c,a) for Q(a,b), Q(b,c) was missed. The automata are now built for one representative of each set of equivalent properties, declared inverses included, and the others get a copy. A set with a property and its inverse (symmetric) is left as before.
+- The queries for property values, subjects, instances and relationships went down from the property to its sub-properties, and a possible instance that turned out not to be one of a sub-property was missed by the super-properties processed before it, until the next query. The sub-properties are now processed first.
+- A class equivalent to `owl:Thing` was disjoint only with `owl:Nothing`; like `owl:Thing`, it is now disjoint with all unsatisfiable classes.
+
+On 2,000 random ontologies with many property axioms, HermiT's property characteristics and property values are now the same as this fork of JFact's in all but 4 (one where Openllet contradicts itself, three with a symmetric set of equivalent properties); on 3,000 others they agree in all.
+
 ## [1.4.6.519-eccenca.9] 2026-10-24
 
 ### Changed
