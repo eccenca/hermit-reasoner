@@ -20,7 +20,7 @@ Releases of the fork are versioned as `<upstream version>-eccenca.<n>`, e.g. `1.
 mvn package
 ```
 
-The test suite has 7 known failures and 1 known error. The failures are in `NormalizationTest`, which compares the normalized axioms as strings that OWLAPI 5 prints differently. The error is in `OWLLinkTest.testBobTests`, whose test file `11.owl` has an empty `owl:unionOf`, on which OWLAPI's RDF/XML parser throws an exception ([owlcs/owlapi#951](https://github.com/owlcs/owlapi/issues/951)). To build without running the tests, use `mvn package -DskipTests`.
+The test suite passes. Test 11 of `OWLLinkTest.testBobTests` is left out: its test file `11.owl` has an empty `owl:unionOf` and `owl:intersectionOf`, which OWLAPI 5.5.1 can't load ([owlcs/owlapi#951](https://github.com/owlcs/owlapi/issues/951)). To build without running the tests, use `mvn package -DskipTests`.
 
 Three system properties check the faster ways of this fork against slower ones, which makes HermiT slow; the test suite passes with all of them:
 
@@ -28,6 +28,21 @@ Three system properties check the faster ways of this fork against slower ones, 
 - `org.semanticweb.HermiT.verifyExistentials=true`: every search for existentials to expand is checked against all nodes.
 - `org.semanticweb.HermiT.verifyABoxModel=true`: every test that starts from the model of the ABox is done from scratch too, and the results are compared.
 - `org.semanticweb.HermiT.verifyTypesIndex=true`: every lookup of the concepts an individual is a known or possible instance of is checked against a search of the whole hierarchy.
+
+## Known issues
+
+- With a set of equivalent properties that contains a property and its inverse (a symmetric
+  property, e.g. `p` equivalent to `inverse(p)` through other equivalences), property values can be
+  missed: in 3 of 2,000 random test ontologies with many property axioms, HermiT gives fewer values
+  than JFact. The automata of such sets are built as in HermiT 1.4.5.519.
+- With many individuals linked by properties and individuals referred to in class expressions
+  (nominals), some queries are slow: the characteristics of properties that aren't simple (e.g.
+  transitive ones) are tested over the whole ABox from scratch, and the first query for property
+  values sets up the relations of the properties in time that grows faster than linearly. With
+  all axiom generators of eccenca-reasoner, 20,000 pizzas linked to their toppings take 337
+  seconds, where this fork of JFact takes 32.
+- On one random test ontology, a test of two individuals being the same takes more than two
+  minutes; it is only reached when the object property hierarchy is computed.
 
 ## License
 
