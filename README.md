@@ -32,11 +32,10 @@ Three system properties check the faster ways of this fork against slower ones, 
 ## Known issues
 
 - With many individuals linked by properties and individuals referred to in class expressions
-  (nominals), some queries are slow: the characteristics of properties that aren't simple (e.g.
-  transitive ones) are tested over the whole ABox from scratch, and the first query for property
-  values sets up the relations of the properties in time that grows faster than linearly. With
-  all axiom generators of eccenca-reasoner, 20,000 pizzas linked to their toppings take 337
-  seconds, where this fork of JFact takes 32.
+  (nominals), HermiT is slower than this fork of JFact: with all axiom generators of
+  eccenca-reasoner, 20,000 pizzas linked to their toppings take 97 seconds, where JFact takes 32.
+  Most of the time goes to the object property hierarchy, the types and the first query for
+  property values, each of which builds a model of the whole ABox.
 - On one random test ontology, a test of two individuals being the same takes more than two
   minutes; it is only reached when the object property hierarchy is computed.
 

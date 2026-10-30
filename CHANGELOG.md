@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- With individuals referred to in class expressions (nominals), the symmetry, reflexivity and transitivity of a property that isn't simple (e.g. a transitive one) were each tested with an additional ontology of their own, which built a model of the whole ABox for the test and made the next test build the model without it again; OWLAPI's check for trivially transitive properties (the satisfiability of `R some (R some owl:Thing)`) did the same. The characteristics of all properties are now tested with one additional ontology, with facts on fresh individuals, so that its model of the ABox is built once; the asymmetry of a property that isn't simple is tested with positive role facts, as for a simple one; and a chain of existentials ending in `owl:Thing` is tested with role facts on fresh individuals. On 4,000 pizzas linked to their toppings, the characteristics of all properties took 11.6 seconds, now 1.2.
+- The first query for property values reads off the successors of the properties that aren't simple from concepts added for every individual, in runs that each build a model of the whole ABox, of up to 10,000 axioms: the number of runs grew with the individuals, and so did each run. Runs now have up to 1,000,000 axioms: on 20,000 pizzas, the first query took 199 seconds, now 14 (with a heap of 2 GB).
+
+With all axiom generators of eccenca-reasoner, 4,000 pizzas take 17.8 seconds instead of 37.6, and 20,000 pizzas 97 seconds instead of 354, with the same output; the wine, food, tree and chain inputs take the same time as before.
+
 ## [1.4.6.519-eccenca.10] 2026-10-30
 
 ### Changed
