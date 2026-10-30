@@ -31,10 +31,6 @@ Three system properties check the faster ways of this fork against slower ones, 
 
 ## Known issues
 
-- With a set of equivalent properties that contains a property and its inverse (a symmetric
-  property, e.g. `p` equivalent to `inverse(p)` through other equivalences), property values can be
-  missed: in 3 of 2,000 random test ontologies with many property axioms, HermiT gives fewer values
-  than JFact. The automata of such sets are built as in HermiT 1.4.5.519.
 - With many individuals linked by properties and individuals referred to in class expressions
   (nominals), some queries are slow: the characteristics of properties that aren't simple (e.g.
   transitive ones) are tested over the whole ABox from scratch, and the first query for property

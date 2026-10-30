@@ -18,10 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - A property equivalent to a non-simple one (e.g. transitive) got an automaton only if it had none of its own, and a property declared the inverse of another one only got an automaton from its own sub-properties, so that inferences were missed: with P equivalent to a transitive Q and the chain P o R ⊑ T, P(a,b), P(b,c), R(c,d) gave no T(a,d); a property equivalent to a transitive one wasn't transitive if it had a transitive sub-property of its own; and with Q transitive, Q ⊑ R and P the inverse of R, P(c,a) for Q(a,b), Q(b,c) was missed. The automata are now built for one representative of each set of equivalent properties, declared inverses included, and the others get a copy. A set with a property and its inverse (symmetric) is left as before.
+- A set of equivalent properties that contains a property and its inverse (e.g. `r` equivalent to `s`, `s` symmetric and `q` the inverse of `r`) got the automaton of a symmetric property, the union of the automaton and its mirrored copy, which misses paths with steps on both sides: with the chain `q o p ⊑ s`, `s(i5, i5)` and `p(i5, i4)`, `s(i4, i4)` was missed. Such a set now has a representative that stands for the inverses of the members too, and the chains with it as the super-property are mirrored.
 - The queries for property values, subjects, instances and relationships went down from the property to its sub-properties, and a possible instance that turned out not to be one of a sub-property was missed by the super-properties processed before it, until the next query. The sub-properties are now processed first.
 - A class equivalent to `owl:Thing` was disjoint only with `owl:Nothing`; like `owl:Thing`, it is now disjoint with all unsatisfiable classes.
 
-On 2,000 random ontologies with many property axioms, HermiT's property characteristics and property values are now the same as this fork of JFact's in all but 4 (one where Openllet contradicts itself, three with a symmetric set of equivalent properties); on 3,000 others they agree in all.
+On 2,000 random ontologies with many property axioms, HermiT's property characteristics and property values are now the same as this fork of JFact's in all but one (p21_0591, where JFact misses an asymmetry); on 3,000 others they agree in all.
 
 ## [1.4.6.519-eccenca.9] 2026-10-24
 
