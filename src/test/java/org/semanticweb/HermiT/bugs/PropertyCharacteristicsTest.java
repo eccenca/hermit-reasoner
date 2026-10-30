@@ -1,6 +1,7 @@
 package org.semanticweb.HermiT.bugs;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 
@@ -147,10 +148,23 @@ public class PropertyCharacteristicsTest {
                 reasoner.isEntailed(df.getOWLReflexiveObjectPropertyAxiom(property));
                 reasoner.isEntailed(df.getOWLIrreflexiveObjectPropertyAxiom(property));
                 reasoner.isEntailed(df.getOWLTransitiveObjectPropertyAxiom(property));
+                // as OWLAPI's generator checks for trivially transitive properties
+                reasoner.isSatisfiable(df.getOWLObjectSomeValuesFrom(property, df.getOWLObjectSomeValuesFrom(property, df.getOWLThing())));
             }
         // one build of the model of the ABox with the additional ontology of the characteristics,
         // also for the properties that aren't simple
         assertTrue("clears: " + (counter.clears - clears), counter.clears - clears <= 1);
+        reasoner.dispose();
+    }
+
+    @Test
+    public void shouldDecideExistentialChainsWithRoleFacts() throws OWLOntologyCreationException {
+        Reasoner reasoner = new Reasoner(new Configuration(), ontology());
+        // aToB goes from A to B, which are disjoint: aToB some (aToB some Thing) is unsatisfiable
+        assertFalse(reasoner.isSatisfiable(df.getOWLObjectSomeValuesFrom(p("aToB"), df.getOWLObjectSomeValuesFrom(p("aToB"), df.getOWLThing()))));
+        assertTrue(reasoner.isSatisfiable(df.getOWLObjectSomeValuesFrom(p("aToB"), df.getOWLThing())));
+        assertTrue(reasoner.isSatisfiable(df.getOWLObjectSomeValuesFrom(p("transitive"), df.getOWLObjectSomeValuesFrom(p("transitive"), df.getOWLThing()))));
+        assertTrue(reasoner.isSatisfiable(df.getOWLObjectSomeValuesFrom(p("aToB").getInverseProperty(), df.getOWLObjectSomeValuesFrom(p("aToB"), df.getOWLThing()))));
         reasoner.dispose();
     }
 }

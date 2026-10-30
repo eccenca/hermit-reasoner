@@ -113,6 +113,7 @@ import org.semanticweb.owlapi.model.OWLObjectHasSelf;
 import org.semanticweb.owlapi.model.OWLObjectHasValue;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLObjectPropertyExpression;
+import org.semanticweb.owlapi.model.OWLObjectSomeValuesFrom;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
@@ -867,6 +868,29 @@ public class Reasoner implements OWLReasoner {
             return node!=m_atomicConceptHierarchy.getBottomNode();
         }
         else {
+            // R1 some (R2 some ... owl:Thing), e.g. from the check of OWLAPI's generator for
+            // trivially transitive properties: role facts on fresh individuals, without an additional
+            // ontology of its own, whose model of the ABox would be built for it
+            List<Role> path=new ArrayList<>();
+            OWLClassExpression rest=classExpression;
+            while (rest instanceof OWLObjectSomeValuesFrom) {
+                OWLObjectSomeValuesFrom some=(OWLObjectSomeValuesFrom)rest;
+                Role role=H(some.getProperty());
+                if (isTopOrBottom(role))
+                    break;
+                path.add(role);
+                rest=some.getFiller();
+            }
+            if (!path.isEmpty() && rest.isOWLThing()) {
+                Set<Atom> facts=new HashSet<>();
+                Individual previous=Individual.createAnonymous("fresh-individual-0");
+                for (int i=0;i<path.size();i++) {
+                    Individual next=Individual.createAnonymous("fresh-individual-"+(i+1));
+                    facts.add(path.get(i).getRoleAssertion(previous,next));
+                    previous=next;
+                }
+                return getCharacteristicsTableau().isSatisfiable(false,facts,null,null,null,null,ReasoningTaskDescription.isConceptSatisfiable(classExpression));
+            }
             OWLDataFactory factory=getDataFactory();
             OWLIndividual freshIndividual=factory.getOWLAnonymousIndividual("fresh-individual");
             OWLClassAssertionAxiom assertClassExpression=factory.getOWLClassAssertionAxiom(classExpression,freshIndividual);
