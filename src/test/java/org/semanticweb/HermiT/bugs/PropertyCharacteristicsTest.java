@@ -16,7 +16,8 @@ import org.semanticweb.owlapi.reasoner.InferenceType;
  * The symmetry, asymmetry, transitivity and reflexivity of an object property were tested with an
  * additional ontology, which, with nominals, made each test go over the whole ABox from scratch and
  * the next test build the model of the ABox again. A simple property's characteristics are now
- * tested with role facts on the model of the ABox; the others still with the additional ontology.
+ * tested with role facts on the model of the ABox. The others are tested with one additional
+ * ontology for all properties, with facts only, so that its model of the ABox is built once.
  */
 public class PropertyCharacteristicsTest {
 
@@ -56,7 +57,7 @@ public class PropertyCharacteristicsTest {
         ont.add(df.getOWLObjectPropertyRangeAxiom(p("aToB"), c("B")));
         // entailed: a super-property of a reflexive one is reflexive
         ont.add(df.getOWLSubObjectPropertyOfAxiom(p("reflexive"), p("aboveReflexive")));
-        // not simple: tested with the additional ontology as before
+        // not simple: tested with the shared additional ontology
         ont.add(df.getOWLTransitiveObjectPropertyAxiom(p("transitive")));
         ont.add(df.getOWLSubObjectPropertyOfAxiom(p("transitive"), p("aboveTransitive")));
         return ont;
@@ -124,5 +125,32 @@ public class PropertyCharacteristicsTest {
         public void tableauCleared() {
             clears++;
         }
+    }
+
+    @Test
+    public void shouldTestAllPropertiesWithOneModelOfTheABox() throws OWLOntologyCreationException {
+        // the verification does every test from scratch too
+        assumeFalse(Boolean.getBoolean("org.semanticweb.HermiT.verifyABoxModel"));
+        ClearCounter counter = new ClearCounter();
+        Configuration configuration = new Configuration();
+        configuration.monitor = counter;
+        Reasoner reasoner = new Reasoner(configuration, ontology());
+        assertTrue(reasoner.isConsistent());
+        reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        int clears = counter.clears;
+        for (String name : new String[] { "plain", "symmetric", "reflexive", "aToB", "transitive", "aboveTransitive" })
+            for (OWLObjectPropertyExpression property : new OWLObjectPropertyExpression[] { p(name), p(name).getInverseProperty() }) {
+                reasoner.isEntailed(df.getOWLFunctionalObjectPropertyAxiom(property));
+                reasoner.isEntailed(df.getOWLInverseFunctionalObjectPropertyAxiom(property));
+                reasoner.isEntailed(df.getOWLSymmetricObjectPropertyAxiom(property));
+                reasoner.isEntailed(df.getOWLAsymmetricObjectPropertyAxiom(property));
+                reasoner.isEntailed(df.getOWLReflexiveObjectPropertyAxiom(property));
+                reasoner.isEntailed(df.getOWLIrreflexiveObjectPropertyAxiom(property));
+                reasoner.isEntailed(df.getOWLTransitiveObjectPropertyAxiom(property));
+            }
+        // one build of the model of the ABox with the additional ontology of the characteristics,
+        // also for the properties that aren't simple
+        assertTrue("clears: " + (counter.clears - clears), counter.clears - clears <= 1);
+        reasoner.dispose();
     }
 }
