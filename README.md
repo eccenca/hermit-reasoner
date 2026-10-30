@@ -36,8 +36,10 @@ Three system properties check the faster ways of this fork against slower ones, 
   eccenca-reasoner, 20,000 pizzas linked to their toppings take 97 seconds, where JFact takes 32.
   Most of the time goes to the object property hierarchy, the types and the first query for
   property values, each of which builds a model of the whole ABox.
-- On one random test ontology, a test of two individuals being the same takes more than two
-  minutes; it is only reached when the object property hierarchy is computed.
+- With nominals and number restrictions, some tests search for a very long time: of 3,000 random
+  test ontologies, five don't finish in 20 seconds. On one of them, a consistency check of 10
+  axioms backtracks about 2 million times in 30 seconds, through merges of nodes, as backtracking
+  can skip few of them. This fork of JFact has the same problem on other ones.
 
 ## License
 
