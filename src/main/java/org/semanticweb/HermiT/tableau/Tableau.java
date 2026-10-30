@@ -432,10 +432,31 @@ public final class Tableau implements Serializable {
         }
         Boolean resultOnABoxModel=null;
         Map<Term,Node> originalTermsToNodes=null;
-        if (canUseABoxModel(loadPermanentABox,loadAdditionalABox)) {
+        boolean aboxModelUsable=isABoxModelUsable(loadPermanentABox,loadAdditionalABox);
+        if (aboxModelUsable && m_testsFromScratch>0 && !VERIFY_ABOX_MODEL) {
+            // a test from scratch after a test on the model of the ABox fell back to one; it can take
+            // far longer than on the model (an instance test took 70 million iterations from scratch
+            // and few on the model), so it is done on the model after as many iterations as it is
+            // allowed there
+            m_testsFromScratch--;
             originalTermsToNodes=new HashMap<>(termsToNodes);
+            Boolean resultFromScratch=isSatisfiableFromScratchWithinLimit(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+            if (resultFromScratch!=null) {
+                if (m_tableauMonitor!=null)
+                    m_tableauMonitor.isSatisfiableFinished(reasoningTaskDescription,resultFromScratch.booleanValue());
+                return resultFromScratch.booleanValue();
+            }
+            termsToNodes.clear();
+            termsToNodes.putAll(originalTermsToNodes);
+            m_aboxModelLevel=-1;
+        }
+        if (aboxModelUsable && (m_testsFromScratch==0 || originalTermsToNodes!=null)) {
+            if (originalTermsToNodes==null)
+                originalTermsToNodes=new HashMap<>(termsToNodes);
             resultOnABoxModel=isSatisfiableOnABoxModel(perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
         }
+        else if (aboxModelUsable)
+            m_testsFromScratch--;
         boolean result;
         if (resultOnABoxModel!=null && !VERIFY_ABOX_MODEL)
             result=resultOnABoxModel.booleanValue();
@@ -575,14 +596,37 @@ public final class Tableau implements Serializable {
     protected static boolean isEmpty(Set<Atom> atoms) {
         return atoms==null || atoms.isEmpty();
     }
-    protected boolean canUseABoxModel(boolean loadPermanentABox,boolean loadAdditionalABox) {
-        if (!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || (loadAdditionalABox && hasAdditionalFacts()) || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs)
-            return false;
-        if (m_testsFromScratch>0) {
-            m_testsFromScratch--;
-            return false;
+    protected boolean isABoxModelUsable(boolean loadPermanentABox,boolean loadAdditionalABox) {
+        return !(!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || (loadAdditionalABox && hasAdditionalFacts()) || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs);
+    }
+    /**
+     * @return the number of iterations a test on the model of the ABox, or a test from scratch
+     *         instead of one on it, may take before it is done the other way: four times the
+     *         iterations of building the model, plus 10,000
+     */
+    protected long getABoxModelTestLimit() {
+        return 4*m_aboxModelIterations+10000;
+    }
+    /**
+     * @return the result of the test from scratch, or null if it takes more iterations than
+     *         getABoxModelTestLimit() (unless a limit was set)
+     */
+    protected Boolean isSatisfiableFromScratchWithinLimit(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
+        boolean ownLimit=m_iterationLimit==0;
+        if (ownLimit)
+            m_iterationLimit=getABoxModelTestLimit();
+        try {
+            return Boolean.valueOf(isSatisfiableFromScratch(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals));
         }
-        return true;
+        catch (IterationLimitExceededException e) {
+            if (!ownLimit)
+                throw e;
+            return null;
+        }
+        finally {
+            if (ownLimit)
+                m_iterationLimit=0;
+        }
     }
     /**
      * @return the result of the test on the model of the ABox, or null if it has to be done from scratch
@@ -617,7 +661,27 @@ public final class Tableau implements Serializable {
                     }
                     entry.setValue(termsToNodes.get(entry.getKey()));
                 }
-            boolean result=runCalculus();
+            // From the model of the ABox, a test can take far longer than from scratch, as its
+            // choices can't undo those of the model: unless a limit was set, a test that takes more
+            // iterations than getABoxModelTestLimit() is done from scratch, as when its clash
+            // depends on the model's choices.
+            boolean ownLimit=m_iterationLimit==0;
+            if (ownLimit)
+                m_iterationLimit=getABoxModelTestLimit();
+            boolean result;
+            try {
+                result=runCalculus();
+            }
+            catch (IterationLimitExceededException e) {
+                if (!ownLimit)
+                    throw e;
+                m_aboxModelLevel=-1;
+                return null;
+            }
+            finally {
+                if (ownLimit)
+                    m_iterationLimit=0;
+            }
             if (!result && dependsOnABoxModelChoices(m_extensionManager.getClashDependencySet())) {
                 m_testsFromScratch=m_nextTestsFromScratch;
                 m_nextTestsFromScratch=Math.min(2*m_nextTestsFromScratch,1024);
