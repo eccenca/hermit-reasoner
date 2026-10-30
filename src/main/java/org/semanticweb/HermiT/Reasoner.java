@@ -113,6 +113,7 @@ import org.semanticweb.owlapi.model.OWLObjectHasSelf;
 import org.semanticweb.owlapi.model.OWLObjectHasValue;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLObjectPropertyExpression;
+import org.semanticweb.owlapi.model.OWLObjectSomeValuesFrom;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
@@ -149,6 +150,9 @@ import org.semanticweb.owlapi.util.Version;
 public class Reasoner implements OWLReasoner {
     private static final Version version=readVersion();
     private static final IRI PSEUDO_NOMINAL = IRI.create("internal:pseudo-nominal");
+    protected DLOntology m_characteristicsDLOntology;
+    protected DLOntology m_characteristicsDLOntologyFor;
+    protected Map<Role,AtomicConcept> m_allNotPseudoNominal=new HashMap<>();
     protected final OntologyChangeListener m_ontologyChangeListener;
     protected final Configuration m_configuration;
     protected final OWLOntology m_rootOntology;
@@ -864,6 +868,29 @@ public class Reasoner implements OWLReasoner {
             return node!=m_atomicConceptHierarchy.getBottomNode();
         }
         else {
+            // R1 some (R2 some ... owl:Thing), e.g. from the check of OWLAPI's generator for
+            // trivially transitive properties: role facts on fresh individuals, without an additional
+            // ontology of its own, whose model of the ABox would be built for it
+            List<Role> path=new ArrayList<>();
+            OWLClassExpression rest=classExpression;
+            while (rest instanceof OWLObjectSomeValuesFrom) {
+                OWLObjectSomeValuesFrom some=(OWLObjectSomeValuesFrom)rest;
+                Role role=H(some.getProperty());
+                if (isTopOrBottom(role))
+                    break;
+                path.add(role);
+                rest=some.getFiller();
+            }
+            if (!path.isEmpty() && rest.isOWLThing()) {
+                Set<Atom> facts=new HashSet<>();
+                Individual previous=Individual.createAnonymous("fresh-individual-0");
+                for (int i=0;i<path.size();i++) {
+                    Individual next=Individual.createAnonymous("fresh-individual-"+(i+1));
+                    facts.add(path.get(i).getRoleAssertion(previous,next));
+                    previous=next;
+                }
+                return getCharacteristicsTableau().isSatisfiable(false,facts,null,null,null,null,ReasoningTaskDescription.isConceptSatisfiable(classExpression));
+            }
             OWLDataFactory factory=getDataFactory();
             OWLIndividual freshIndividual=factory.getOWLAnonymousIndividual("fresh-individual");
             OWLClassAssertionAxiom assertClassExpression=factory.getOWLClassAssertionAxiom(classExpression,freshIndividual);
@@ -1413,7 +1440,7 @@ public class Reasoner implements OWLReasoner {
         assertions.add(role.getRoleAssertion(freshIndividual,freshIndividualA));
         assertions.add(role.getRoleAssertion(freshIndividual,freshIndividualB));
         assertions.add(Atom.create(Inequality.INSTANCE,freshIndividualA,freshIndividualB));
-        return !getTableau().isSatisfiable(false,assertions,null,null,null,null,new ReasoningTaskDescription(true,"functionality of {0}",role));
+        return !getCharacteristicsTableau().isSatisfiable(false,assertions,null,null,null,null,new ReasoningTaskDescription(true,"functionality of {0}",role));
     }
     protected boolean isInverseFunctional(OWLObjectPropertyExpression propertyExpression) {
         checkPreConditions(propertyExpression);
@@ -1427,7 +1454,7 @@ public class Reasoner implements OWLReasoner {
         assertions.add(role.getRoleAssertion(freshIndividualA,freshIndividual));
         assertions.add(role.getRoleAssertion(freshIndividualB,freshIndividual));
         assertions.add(Atom.create(Inequality.INSTANCE,freshIndividualA,freshIndividualB));
-        return !getTableau().isSatisfiable(false,assertions,null,null,null,null,new ReasoningTaskDescription(true,"inverse-functionality of {0}",role));
+        return !getCharacteristicsTableau().isSatisfiable(false,assertions,null,null,null,null,new ReasoningTaskDescription(true,"inverse-functionality of {0}",role));
     }
     protected boolean isIrreflexive(OWLObjectPropertyExpression propertyExpression) {
         checkPreConditions(propertyExpression);
@@ -1435,7 +1462,7 @@ public class Reasoner implements OWLReasoner {
             return true;
         Role role=H(propertyExpression);
         Individual freshIndividual=Individual.createAnonymous("fresh-individual");
-        return !getTableau().isSatisfiable(false,Collections.singleton(role.getRoleAssertion(freshIndividual,freshIndividual)),null,null,null,null,new ReasoningTaskDescription(true,"irreflexivity of {0}",role));
+        return !getCharacteristicsTableau().isSatisfiable(false,Collections.singleton(role.getRoleAssertion(freshIndividual,freshIndividual)),null,null,null,null,new ReasoningTaskDescription(true,"irreflexivity of {0}",role));
     }
     protected boolean isReflexive(OWLObjectPropertyExpression propertyExpression) {
         checkPreConditions(propertyExpression);
@@ -1445,6 +1472,15 @@ public class Reasoner implements OWLReasoner {
         if (hasExplicitRoleFacts(role)) {
             Individual freshIndividual=Individual.createAnonymous("fresh-individual");
             return !isSatisfiableWithRoleFacts(Collections.emptySet(),Collections.singleton(role.getRoleAssertion(freshIndividual,freshIndividual)),"reflexivity of {0}",role);
+        }
+        Tableau characteristicsTableau=getCharacteristicsTableau();
+        AtomicConcept allNotPseudoNominalConcept=m_allNotPseudoNominal.get(role);
+        if (allNotPseudoNominalConcept!=null) {
+            Individual freshIndividual=Individual.createAnonymous("fresh-individual");
+            Set<Atom> facts=new HashSet<>();
+            facts.add(Atom.create(allNotPseudoNominalConcept,freshIndividual));
+            facts.add(Atom.create(AtomicConcept.create(PSEUDO_NOMINAL.toString()),freshIndividual));
+            return !characteristicsTableau.isSatisfiable(false,facts,null,null,null,null,new ReasoningTaskDescription(true,"reflexivity of {0}",role));
         }
         OWLDataFactory factory=getDataFactory();
         OWLClass pseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL);
@@ -1462,7 +1498,8 @@ public class Reasoner implements OWLReasoner {
         if (!m_isConsistent.booleanValue())
             return true;
         Role role=H(propertyExpression);
-        if (hasExplicitRoleFacts(role)) {
+        // positive role facts only, so a property that isn't simple can be tested this way too
+        if (!isTopOrBottom(role)) {
             Individual freshIndividualA=Individual.createAnonymous("fresh-individual-A");
             Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
             Set<Atom> positiveFacts=new HashSet<>();
@@ -1490,6 +1527,17 @@ public class Reasoner implements OWLReasoner {
             Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
             return !isSatisfiableWithRoleFacts(Collections.singleton(role.getRoleAssertion(freshIndividualA,freshIndividualB)),Collections.singleton(role.getRoleAssertion(freshIndividualB,freshIndividualA)),"symmetry of {0}",role);
         }
+        Tableau characteristicsTableau=getCharacteristicsTableau();
+        AtomicConcept allNotPseudoNominalConcept=m_allNotPseudoNominal.get(role);
+        if (allNotPseudoNominalConcept!=null) {
+            Individual freshIndividualA=Individual.createAnonymous("fresh-individual-A");
+            Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
+            Set<Atom> facts=new HashSet<>();
+            facts.add(role.getRoleAssertion(freshIndividualA,freshIndividualB));
+            facts.add(Atom.create(allNotPseudoNominalConcept,freshIndividualB));
+            facts.add(Atom.create(AtomicConcept.create(PSEUDO_NOMINAL.toString()),freshIndividualA));
+            return !characteristicsTableau.isSatisfiable(false,facts,null,null,null,null,new ReasoningTaskDescription(true,"symmetry of {0}",role));
+        }
         OWLDataFactory factory=getDataFactory();
         OWLClass pseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL);
         OWLClassExpression allNotPseudoNominal=factory.getOWLObjectAllValuesFrom(propertyExpression,pseudoNominal.getObjectComplementOf());
@@ -1516,6 +1564,19 @@ public class Reasoner implements OWLReasoner {
             positiveFacts.add(role.getRoleAssertion(freshIndividualA,freshIndividualB));
             positiveFacts.add(role.getRoleAssertion(freshIndividualB,freshIndividualC));
             return !isSatisfiableWithRoleFacts(positiveFacts,Collections.singleton(role.getRoleAssertion(freshIndividualA,freshIndividualC)),"transitivity of {0}",role);
+        }
+        Tableau characteristicsTableau=getCharacteristicsTableau();
+        AtomicConcept allNotPseudoNominalConcept=m_allNotPseudoNominal.get(role);
+        if (allNotPseudoNominalConcept!=null) {
+            Individual freshIndividualA=Individual.createAnonymous("fresh-individual-A");
+            Individual freshIndividualB=Individual.createAnonymous("fresh-individual-B");
+            Individual freshIndividualC=Individual.createAnonymous("fresh-individual-C");
+            Set<Atom> facts=new HashSet<>();
+            facts.add(role.getRoleAssertion(freshIndividualA,freshIndividualB));
+            facts.add(role.getRoleAssertion(freshIndividualB,freshIndividualC));
+            facts.add(Atom.create(allNotPseudoNominalConcept,freshIndividualA));
+            facts.add(Atom.create(AtomicConcept.create(PSEUDO_NOMINAL.toString()),freshIndividualC));
+            return !characteristicsTableau.isSatisfiable(false,facts,null,null,null,null,new ReasoningTaskDescription(true,"transitivity of {0}",role));
         }
         OWLDataFactory factory=getDataFactory();
         OWLClass pseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL);
@@ -1546,7 +1607,50 @@ public class Reasoner implements OWLReasoner {
             && !InverseRole.create(AtomicRole.TOP_OBJECT_ROLE).equals(role) && !InverseRole.create(AtomicRole.BOTTOM_OBJECT_ROLE).equals(role);
     }
     protected boolean isSatisfiableWithRoleFacts(Set<Atom> positiveFacts,Set<Atom> negativeFacts,String description,Role role) {
-        return getTableau().isSatisfiable(false,positiveFacts,negativeFacts,null,null,null,new ReasoningTaskDescription(true,description,role));
+        return getCharacteristicsTableau().isSatisfiable(false,positiveFacts,negativeFacts,null,null,null,new ReasoningTaskDescription(true,description,role));
+    }
+    protected static boolean isTopOrBottom(Role role) {
+        return AtomicRole.TOP_OBJECT_ROLE.equals(role) || AtomicRole.BOTTOM_OBJECT_ROLE.equals(role)
+            || InverseRole.create(AtomicRole.TOP_OBJECT_ROLE).equals(role) || InverseRole.create(AtomicRole.BOTTOM_OBJECT_ROLE).equals(role);
+    }
+    /**
+     * The tableau for the tests of the characteristics of object properties: with one additional
+     * ontology for all of them, with X_R SubClassOf R only not pseudo-nominal for each property R
+     * that isn't simple and its inverse, so that the tests of symmetry, reflexivity and
+     * transitivity of such properties need only facts. A test with an additional ontology of its
+     * own started from a model of the ABox built for it (with nominals, the whole ABox), and the
+     * next test built the model without it again; with the same additional ontology for all
+     * characteristics, the model is built once. The other tests don't use the concepts it adds.
+     */
+    protected Tableau getCharacteristicsTableau() {
+        if (m_characteristicsDLOntologyFor!=m_dlOntology) {
+            m_characteristicsDLOntology=null;
+            m_allNotPseudoNominal=new HashMap<>();
+            OWLDataFactory factory=getDataFactory();
+            OWLClassExpression notPseudoNominal=factory.getOWLClass(PSEUDO_NOMINAL).getObjectComplementOf();
+            List<OWLAxiom> axioms=new ArrayList<>();
+            Map<Role,AtomicConcept> concepts=new HashMap<>();
+            for (Role complexRole : m_dlOntology.getAllComplexObjectRoles())
+                for (Role role : new Role[] { complexRole, complexRole.getInverse() })
+                    if (!isTopOrBottom(role) && !concepts.containsKey(role)) {
+                        IRI iri=IRI.create("internal:all-not-pseudo-nominal#"+concepts.size());
+                        concepts.put(role,AtomicConcept.create(iri.toString()));
+                        OWLObjectPropertyExpression property=role instanceof InverseRole ? factory.getOWLObjectInverseOf(factory.getOWLObjectProperty(IRI.create(((InverseRole)role).getInverseOf().getIRI()))) : factory.getOWLObjectProperty(IRI.create(((AtomicRole)role).getIRI()));
+                        axioms.add(factory.getOWLSubClassOfAxiom(factory.getOWLClass(iri),factory.getOWLObjectAllValuesFrom(property,notPseudoNominal)));
+                    }
+            if (!axioms.isEmpty()) {
+                DLOntology characteristicsDLOntology=createDeltaDLOntology(m_configuration,m_dlOntology,axioms.toArray(new OWLAxiom[0]));
+                if (m_tableau.supportsAdditionalDLOntology(characteristicsDLOntology)) {
+                    m_characteristicsDLOntology=characteristicsDLOntology;
+                    m_allNotPseudoNominal=concepts;
+                }
+            }
+            m_characteristicsDLOntologyFor=m_dlOntology;
+        }
+        if (m_characteristicsDLOntology==null)
+            return getTableau();
+        m_tableau.setAdditionalDLOntology(m_characteristicsDLOntology);
+        return m_tableau;
     }
     protected HierarchyNode<Role> getHierarchyNode(OWLObjectPropertyExpression propertyExpression) {
         checkPreConditions(propertyExpression);
