@@ -67,8 +67,14 @@ import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.reasoner.ReasonerProgressMonitor;
 /**InstanceManager.*/
 public class InstanceManager {
-    /**threshold*/
-    public static final int thresholdForAdditionalAxioms=10000;
+    /**
+     * The number of axioms with the concepts for reading off the successors of the properties
+     * that aren't simple in one tableau run. Each run builds a model of the whole ABox with them,
+     * so with 10,000 the runs took time quadratic in the number of individuals (20,000 pizzas
+     * linked to their toppings: 199 seconds for the first query); one run with all of them needs
+     * little more memory (14 seconds with a heap of 2 GB).
+     */
+    public static final int thresholdForAdditionalAxioms=1000000;
 
     protected final InterruptFlag m_interruptFlag;
     protected final Reasoner m_reasoner;
