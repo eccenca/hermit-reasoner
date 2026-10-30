@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The queries for property values, subjects, instances and relationships went down from the property to its sub-properties, and a possible instance that turned out not to be one of a sub-property was missed by the super-properties processed before it, until the next query. The sub-properties are now processed first.
 - A class equivalent to `owl:Thing` was disjoint only with `owl:Nothing`; like `owl:Thing`, it is now disjoint with all unsatisfiable classes.
 
-On 2,000 random ontologies with many property axioms, HermiT's property characteristics and property values are now the same as this fork of JFact's in all but one (p21_0591, where JFact misses an asymmetry); on 3,000 others they agree in all.
+On 2,000 random ontologies with many property axioms, HermiT's property characteristics, property values and disjoint classes are now the same as this fork of JFact's in all of them where both finish; on 3,000 others the class hierarchy, the types and the same individuals are the same wherever both finish.
 
 ## [1.4.6.519-eccenca.9] 2026-10-24
 
