@@ -39,7 +39,8 @@ Three system properties check the faster ways of this fork against slower ones, 
 - With nominals and number restrictions, some tests search for a very long time: of 3,000 random
   test ontologies, five don't finish in 20 seconds. On one of them, a consistency check of 10
   axioms backtracks about 2 million times in 30 seconds, through merges of nodes, as backtracking
-  can skip few of them. This fork of JFact has the same problem on other ones.
+  can skip few of them. This fork of JFact finishes all of them within 20 seconds (since
+  5.0.4-eccenca.12).
 
 ## License
 
