@@ -765,7 +765,7 @@ public class Reasoner implements OWLReasoner {
                     break;
                 m_instanceManager.useModelAvoidingPossibleTypes(nodesForIndividuals);
                 Map<Individual,Set<AtomicConcept>> remainingPossibleTypes=m_instanceManager.getPossibleTypes();
-                if (remainingPossibleTypes.equals(possibleTypes))
+                if (remainingPossibleTypes.equals(possibleTypes) || hasOneMostSpecificConcept(remainingPossibleTypes))
                     break;
                 possibleTypes=remainingPossibleTypes;
             }
@@ -777,6 +777,42 @@ public class Reasoner implements OWLReasoner {
         finally {
             tableau.setIterationLimit(0);
         }
+    }
+    /**
+     * Another model avoiding the possible types that are left helps only if they include types that exclude
+     * each other, of which the last model could avoid only one, e.g. vegetarian and non-vegetarian pizza. If
+     * they are one concept and its superclasses, the next model would avoid that concept as the last one did,
+     * and testing its possible instances together does that better: with 20,000 linked pizzas, a second
+     * model avoiding the 779 that may be an InterestingPizza refuted none of them, and took 5 seconds.
+     *
+     * @param possibleTypes the possible types of the individuals
+     * @return true if one of the concepts is a subclass of all others; false if the classes aren't classified
+     */
+    protected boolean hasOneMostSpecificConcept(Map<Individual,Set<AtomicConcept>> possibleTypes) {
+        // without the classification of the classes, the rounds go on as before
+        if (m_atomicConceptHierarchy==null)
+            return false;
+        Set<AtomicConcept> concepts=new HashSet<>();
+        for (Set<AtomicConcept> types : possibleTypes.values())
+            concepts.addAll(types);
+        AtomicConcept mostSpecific=null;
+        for (AtomicConcept concept : concepts) {
+            HierarchyNode<AtomicConcept> node=m_atomicConceptHierarchy.getNodeForElement(concept);
+            if (node==null)
+                return false;
+            boolean isSubclassOfAll=true;
+            for (AtomicConcept other : concepts)
+                if (!node.getEquivalentElements().contains(other) && !node.getAncestorNodes().contains(m_atomicConceptHierarchy.getNodeForElement(other))) {
+                    isSubclassOfAll=false;
+                    break;
+                }
+            if (isSubclassOfAll) {
+                if (mostSpecific!=null && !node.getEquivalentElements().contains(mostSpecific))
+                    return false;
+                mostSpecific=concept;
+            }
+        }
+        return mostSpecific!=null;
     }
     @Override
     public boolean isConsistent() {
