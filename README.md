@@ -33,10 +33,10 @@ Three system properties check the faster ways of this fork against slower ones, 
 
 - With many individuals linked by properties and individuals referred to in class expressions
   (nominals), HermiT is slower than this fork of JFact: with all axiom generators of
-  eccenca-reasoner, 20,000 pizzas linked to their toppings take 55 seconds, where JFact takes 30.
-  Most of the time goes to the types, for which two models of the whole ABox that avoid the
-  possible types are built and some possible types are tested together from scratch, and to the
-  axioms for reading off the property values.
+  eccenca-reasoner, 20,000 pizzas linked to their toppings take 36 seconds, where JFact takes 30.
+  Most of the time goes to the consistency check (7.5 seconds) and to the types (11 seconds), for
+  which a model of the whole ABox that avoids the possible types is built and the possible
+  instances of a class are tested together from scratch.
 - With nominals and number restrictions, some tests search for a very long time: of 3,000 random
   test ontologies, three don't finish in 20 seconds. Two of them don't in HermiT 1.4.5.519 either
   (one took 7 seconds before 1.4.6.519-eccenca.12, with another order of the ground disjunctions);

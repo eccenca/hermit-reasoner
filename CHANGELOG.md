@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- The realisation builds up to three models of the ABox that avoid the possible types, each time the possible types that are left; another one helps only if they include types that exclude each other. If they are one class and its superclasses, it is now skipped, and the possible instances are tested together: with 20,000 linked pizzas, a second model avoiding the 779 that may be an `InterestingPizza` refuted none of them and took 5 seconds.
+- Reading off the values of properties that aren't simple adds two axioms per individual and property, which were normalised and clausified for every individual: 2.9 seconds for 20,000 linked pizzas. They are the same for every individual, so those of a template individual are now clausified once and copied for each individual.
+- A test done from scratch instead of on the model of the ABox cleared that model, and the next test on it built it again: with 20,000 linked pizzas, testing the possible instances of `InterestingPizza` together had to be done from scratch, and the reading-off of property values then built the model again, in 7 seconds. If the facts of such a test are about individuals of the ABox, its model is now kept as the model of the ABox, with the facts depending on a branching point of their own, so that a later test whose clash depends on them is done from scratch.
+
+With all axiom generators of eccenca-reasoner, 4,000 linked pizzas take 7.6 seconds instead of 10.1, and 20,000 take 36 seconds instead of 49 (55 with 1.4.6.519-eccenca.12), with the same output; the smallest heap they run with doesn't grow (20,000 pizzas: 1,456 MB instead of 1,576). The other benchmarks don't change.
+
 ## [1.4.6.519-eccenca.12] 2026-11-03
 
 ### Changed
