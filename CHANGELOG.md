@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- The classification of classes reads the possible subsumers off the model of the ABox once, but read the concept assertions of all nodes other than those of individuals, e.g. the base that an existential gives every pizza, again after every test: 8.5 seconds for 20,000 linked pizzas. The nodes that are active and not blocked in the model, whose labels are those of a model of the ontology, are now read off once too: 0.8 seconds.
+- The classification of object properties and the reading-off of property values add axioms with fresh concepts and individuals; their facts made the tests start from scratch, covering the whole ABox, and the model of the ABox was forgotten and built again by the next step. If each DL-clause of these axioms needs one of the fresh predicates, their facts are now loaded on the model of the ABox like those of a test, and the model is kept: the classification of object properties of 20,000 linked pizzas takes 0.2 seconds instead of 14.
+
+With all axiom generators of eccenca-reasoner, 4,000 linked pizzas take 10.9 seconds instead of 16.9, and 20,000 take 55 seconds instead of 90, with the same output; the other benchmarks don't change.
+
+### Fixed
+
+- Since 1.4.6.519-eccenca.4, the ground disjunctions over individuals were taken newest first, after those with a tree node. With few individuals and many nodes made by existentials or the nominal introduction rule, the choices for those nodes came before the choices for the individuals that ended the search: three of 3,000 random ontologies that HermiT 1.4.5.519 checks within a second didn't finish in 20 seconds. This order now holds only with at least 100 individuals, where it is needed (800 linked pizzas: 0.4 instead of 62 seconds); with fewer, the ground disjunctions are taken in the order they were derived, as in HermiT 1.4.5.519. No order was found that suits both. Another of the 3,000, which took 7 seconds, no longer finishes in 20, as in HermiT 1.4.5.519.
+
 ## [1.4.6.519-eccenca.11] 2026-10-30
 
 ### Changed
