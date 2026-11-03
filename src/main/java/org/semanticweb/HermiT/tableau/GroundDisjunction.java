@@ -47,7 +47,8 @@ public final class GroundDisjunction implements Serializable {
         m_groundDisjunctionHeader=groundDisjunctionHeader;
         m_arguments=arguments;
         m_isCore=isCore;
-        boolean overRootNodes=true;
+        // with few individuals, all ground disjunctions are taken in the order they were derived
+        boolean overRootNodes=tableau.m_rootDisjunctionsNewestFirst;
         for (Node argument : arguments)
             overRootNodes&=argument.isRootNode();
         m_overRootNodes=overRootNodes;

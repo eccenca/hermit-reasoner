@@ -1,5 +1,6 @@
 package org.semanticweb.HermiT.bugs;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -8,6 +9,7 @@ import org.semanticweb.HermiT.Reasoner;
 import org.semanticweb.HermiT.monitor.TableauMonitorAdapter;
 import org.semanticweb.HermiT.tableau.BranchingPoint;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.io.StringDocumentSource;
 import org.semanticweb.owlapi.model.*;
 
 /**
@@ -51,6 +53,57 @@ public class DisjunctionOrderTest {
         Reasoner reasoner = new Reasoner(configuration, ont);
         assertTrue(reasoner.isConsistent());
         assertTrue(counter.branchingPoints + " branching points", counter.branchingPoints < 10 * INDIVIDUALS);
+        reasoner.dispose();
+    }
+
+    /**
+     * With few individuals, the ground disjunctions are taken in the order they were derived. Taken newest
+     * first after those with a tree node, the choices for the nodes that existentials and the nominal
+     * introduction rule make came before the choices for the individuals, and this consistency check,
+     * reduced from a random ontology, didn't finish (HermiT 1.4.5.519: 50 ms).
+     */
+    @Test(timeout=5000)
+    public void shouldTakeTheDisjunctionsInOrderWithFewIndividuals() throws OWLOntologyCreationException {
+        String[] axioms={
+            "Declaration(Class(:C0))",
+            "Declaration(Class(:C1))",
+            "Declaration(Class(:C2))",
+            "Declaration(Class(:C3))",
+            "Declaration(Class(:C4))",
+            "Declaration(Class(:C5))",
+            "Declaration(Class(:C6))",
+            "Declaration(Class(:C7))",
+            "Declaration(Class(:C8))",
+            "Declaration(Class(:C9))",
+            "Declaration(Class(:C10))",
+            "Declaration(ObjectProperty(:p))",
+            "Declaration(ObjectProperty(:q))",
+            "Declaration(NamedIndividual(:i0))",
+            "Declaration(NamedIndividual(:i1))",
+            "Declaration(NamedIndividual(:i2))",
+            "Declaration(NamedIndividual(:i3))",
+            "Declaration(NamedIndividual(:i4))",
+            "Declaration(NamedIndividual(:i5))",
+            "SubClassOf(:C9 ObjectUnionOf(ObjectUnionOf(:C0 ObjectComplementOf(:C8)) :C4))",
+            "SubClassOf(:C1 ObjectHasValue(:p :i1))",
+            "SubClassOf(:C4 :C1)",
+            "SubClassOf(:C0 ObjectIntersectionOf(:C7 :C1))",
+            "EquivalentClasses(:C1 ObjectSomeValuesFrom(:q ObjectComplementOf(:C3)))",
+            "EquivalentClasses(:C9 ObjectUnionOf(ObjectComplementOf(:C8) :C8))",
+            "EquivalentClasses(:C8 ObjectComplementOf(:C4))",
+            "InverseObjectProperties(:p :q)",
+            "ClassAssertion(ObjectMinCardinality(3 :q) :i5)",
+            "ClassAssertion(ObjectOneOf(:i0 :i4) :i1)",
+            "ClassAssertion(ObjectMaxCardinality(2 :q) :i0)",
+            "ObjectPropertyAssertion(:p :i3 :i0)",
+            "ClassAssertion(ObjectIntersectionOf(ObjectMaxCardinality(2 :p) ObjectComplementOf(:C1)) :i4)",
+            "ObjectPropertyAssertion(:q :i0 :i0)",
+            "ObjectPropertyAssertion(:p :i5 :i1)"
+        };
+        OWLOntology ont=OWLManager.createOWLOntologyManager().loadOntologyFromOntologyDocument(new StringDocumentSource(
+            "Prefix(:=<urn:f#>) Ontology(<urn:test> "+String.join(" ",axioms)+")"));
+        Reasoner reasoner=new Reasoner(new Configuration(),ont);
+        assertFalse(reasoner.isConsistent());
         reasoner.dispose();
     }
 
