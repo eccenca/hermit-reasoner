@@ -31,11 +31,7 @@ Three system properties check the faster ways of this fork against slower ones, 
 
 ## Known issues
 
-- With nominals and number restrictions, some tests search for a very long time: of 3,000 random
-  test ontologies, three don't finish in 20 seconds. Two of them don't in HermiT 1.4.5.519 either
-  (one took 7 seconds before 1.4.6.519-eccenca.12, with another order of the ground disjunctions);
-  the third takes 7 seconds there and 24 here. This fork of JFact finishes all of them within 20
-  seconds (since 5.0.4-eccenca.12).
+None known.
 
 ## License
 
