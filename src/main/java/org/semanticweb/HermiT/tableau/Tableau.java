@@ -140,6 +140,13 @@ public final class Tableau implements Serializable {
     /** if true, every test on the model of the ABox is done from scratch too, and the results are compared */
     protected static final boolean VERIFY_ABOX_MODEL=Boolean.getBoolean("org.semanticweb.HermiT.verifyABoxModel");
     /**
+     * How many more backtrackings than the next disjunct a disjunct of a ground disjunction needs to move past
+     * the end of its partition (see GroundDisjunctionHeader.increaseNumberOfBacktrackings): 1,000 plus 5 per
+     * individual, as in a large ABox every individual may backtrack from a disjunct once per model (20,000
+     * linked pizzas: with 1,000, the existentials were tried first and the types took 25 % longer).
+     */
+    protected final int m_crossPartitionBacktrackings;
+    /**
      * The concepts that the disjunctions of each node try last, for a model that has as few of them
      * as possible; null for the usual order.
      */
@@ -190,6 +197,7 @@ public final class Tableau implements Serializable {
             m_existentialConceptsBuffers=new ArrayList<>();
             m_useDisjunctionLearning=useDisjunctionLearning;
             m_hasDescriptionGraphs=!m_permanentDLOntology.getAllDescriptionGraphs().isEmpty();
+            m_crossPartitionBacktrackings=(int)Math.min(Integer.MAX_VALUE,1000L+5L*m_permanentDLOntology.getAllIndividuals().size());
             m_branchingPoints=new BranchingPoint[2];
             m_currentBranchingPoint=-1;
             m_nonbacktrackableBranchingPoint=-1;
