@@ -20,6 +20,7 @@ package org.semanticweb.HermiT.tableau;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -114,6 +115,13 @@ public final class Tableau implements Serializable {
     protected boolean m_aboxModelInconsistent;
     protected boolean m_aboxModelDeterministic;
     protected Map<Term,Node> m_aboxModelTermsToNodes;
+    /**
+     * true if the additional DL-ontology only extends the model of the ABox (see extendsABoxModel): the
+     * model is kept, and its facts are loaded on the model like those of a test
+     */
+    protected boolean m_additionalExtendsABoxModel;
+    /** the nodes other than those of individuals that are active and not blocked in the model of the ABox */
+    protected Set<Node> m_aboxModelCompleteNodes=new HashSet<>();
     /** the number of tuples of the binary extension table that belong to the model of the ABox */
     protected int m_aboxModelBinaryTuples;
     /** counts the models of the ABox built, so that what is read off one can be kept */
@@ -335,20 +343,56 @@ public final class Tableau implements Serializable {
     public void setAdditionalDLOntology(DLOntology additionalDLOntology) {
         if (!supportsAdditionalDLOntology(additionalDLOntology))
             throw new IllegalArgumentException("Additional DL-ontology contains features that are incompatible with this tableau.");
-        if (additionalDLOntology!=m_additionalDLOntology)
-            forgetABoxModel();
+        boolean previousExtendsABoxModel=m_additionalDLOntology==null || m_additionalExtendsABoxModel;
+        boolean needsThingExtension=m_needsThingExtension;
+        boolean needsNamedExtension=m_needsNamedExtension;
+        boolean needsRDFSLiteralExtension=m_needsRDFSLiteralExtension;
         m_additionalDLOntology=additionalDLOntology;
         m_additionalHyperresolutionManager=new HyperresolutionManager(this,m_additionalDLOntology.getDLClauses());
         m_existentialExpansionStrategy.additionalDLOntologySet(m_additionalDLOntology);
         m_datatypeManager.additionalDLOntologySet(m_additionalDLOntology);
         updateFlagsDependentOnAdditionalOntology();
+        // the model was built without these extensions
+        m_additionalExtendsABoxModel=previousExtendsABoxModel && extendsABoxModel(additionalDLOntology) && needsThingExtension==m_needsThingExtension && needsNamedExtension==m_needsNamedExtension && needsRDFSLiteralExtension==m_needsRDFSLiteralExtension;
+        if (!m_additionalExtendsABoxModel)
+            forgetABoxModel();
+    }
+    /**
+     * The model of the ABox is a model of the additional DL-ontology too, without its facts, if each of its
+     * DL-clauses has a predicate in its body that the permanent DL-ontology doesn't have, such as the fresh
+     * concepts of the axioms that the classification of object properties and the reading-off of property
+     * instances add: such a DL-clause applies to the facts derived from the additional facts only. Its facts
+     * can then be added to the model like those of a test, instead of covering the whole ABox from scratch
+     * (two runs of 7 seconds each, for 20,000 linked pizzas).
+     *
+     * @param additionalDLOntology additional DL-ontology
+     * @return true if it only extends the model of the ABox
+     */
+    protected boolean extendsABoxModel(DLOntology additionalDLOntology) {
+        if (m_permanentDLOntology.hasNominals()!=(m_permanentDLOntology.hasNominals() || additionalDLOntology.hasNominals()))
+            return false;
+        Set<Object> permanentPredicates=new HashSet<>();
+        permanentPredicates.addAll(m_permanentDLOntology.getAllAtomicConcepts());
+        permanentPredicates.addAll(m_permanentDLOntology.getAllAtomicObjectRoles());
+        permanentPredicates.addAll(m_permanentDLOntology.getAllAtomicDataRoles());
+        for (DLClause dlClause : additionalDLOntology.getDLClauses()) {
+            boolean guarded=false;
+            for (int index=0;index<dlClause.getBodyLength() && !guarded;index++) {
+                DLPredicate dlPredicate=dlClause.getBodyAtom(index).getDLPredicate();
+                guarded=(dlPredicate instanceof AtomicConcept || dlPredicate instanceof AtomicRole) && !permanentPredicates.contains(dlPredicate);
+            }
+            if (!guarded)
+                return false;
+        }
+        return true;
     }
     /**
      * Clear additional ontology.
      */
     public void clearAdditionalDLOntology() {
-        if (m_additionalDLOntology!=null)
+        if (m_additionalDLOntology!=null && !m_additionalExtendsABoxModel)
             forgetABoxModel();
+        m_additionalExtendsABoxModel=false;
         m_additionalDLOntology=null;
         m_additionalHyperresolutionManager=null;
         m_existentialExpansionStrategy.additionalDLOntologyCleared();
@@ -444,6 +488,18 @@ public final class Tableau implements Serializable {
         Boolean resultOnABoxModel=null;
         Map<Term,Node> originalTermsToNodes=null;
         boolean aboxModelUsable=isABoxModelUsable(loadPermanentABox,loadAdditionalABox);
+        // the facts of an additional DL-ontology that only extends the model of the ABox are loaded on the
+        // model like those of a test; from scratch, they are loaded as before
+        Set<Atom> modelPositiveFacts=perTestPositiveFactsNoDependency;
+        Set<Atom> modelNegativeFacts=perTestNegativeFactsNoDependency;
+        if (aboxModelUsable && loadAdditionalABox && m_additionalExtendsABoxModel && hasAdditionalFacts()) {
+            modelPositiveFacts=new HashSet<>(m_additionalDLOntology.getPositiveFacts());
+            if (perTestPositiveFactsNoDependency!=null)
+                modelPositiveFacts.addAll(perTestPositiveFactsNoDependency);
+            modelNegativeFacts=new HashSet<>(m_additionalDLOntology.getNegativeFacts());
+            if (perTestNegativeFactsNoDependency!=null)
+                modelNegativeFacts.addAll(perTestNegativeFactsNoDependency);
+        }
         if (aboxModelUsable && m_testsFromScratch>0 && !VERIFY_ABOX_MODEL) {
             // a test from scratch after a test on the model of the ABox fell back to one; it can take
             // far longer than on the model (an instance test took 70 million iterations from scratch
@@ -464,7 +520,7 @@ public final class Tableau implements Serializable {
         if (aboxModelUsable && (m_testsFromScratch==0 || originalTermsToNodes!=null)) {
             if (originalTermsToNodes==null)
                 originalTermsToNodes=new HashMap<>(termsToNodes);
-            resultOnABoxModel=isSatisfiableOnABoxModel(perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+            resultOnABoxModel=isSatisfiableOnABoxModel(modelPositiveFacts,modelNegativeFacts,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
         }
         else if (aboxModelUsable)
             m_testsFromScratch--;
@@ -608,7 +664,7 @@ public final class Tableau implements Serializable {
         return atoms==null || atoms.isEmpty();
     }
     protected boolean isABoxModelUsable(boolean loadPermanentABox,boolean loadAdditionalABox) {
-        return !(!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || (loadAdditionalABox && hasAdditionalFacts()) || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs);
+        return !(!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || (loadAdditionalABox && hasAdditionalFacts() && !m_additionalExtendsABoxModel) || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs);
     }
     /**
      * @return the number of iterations a test on the model of the ABox, or a test from scratch
@@ -769,8 +825,20 @@ public final class Tableau implements Serializable {
         m_nonbacktrackableBranchingPoint=m_aboxModelLevel;
         m_aboxModelTermsToNodes=new HashMap<>(termsToNodes);
         m_aboxModelBinaryTuples=m_extensionManager.getBinaryExtensionTable().getNumberOfTuples();
+        m_aboxModelCompleteNodes=new HashSet<>();
+        for (Node node=m_firstTableauNode;node!=null;node=node.getNextTableauNode())
+            if (node.getNodeType()!=NodeType.NAMED_NODE && node.isActive() && !node.isBlocked())
+                m_aboxModelCompleteNodes.add(node);
         m_aboxModelNumber++;
         return true;
+    }
+    /**
+     * @param node a node of the model of the ABox other than that of an individual
+     * @return true if it was active and not blocked in the model of the ABox: its label there is that of
+     *         a model of the ontology, whatever the tests do to it later
+     */
+    public boolean isCompleteInABoxModel(Node node) {
+        return m_aboxModelCompleteNodes.contains(node);
     }
     /**
      * @return true if the dependency set contains a choice of the model of the ABox
