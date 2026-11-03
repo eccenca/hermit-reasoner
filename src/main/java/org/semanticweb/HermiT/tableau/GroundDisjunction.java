@@ -140,23 +140,34 @@ public final class GroundDisjunction implements Serializable {
      * @param tableau tableau
      * @return true if satisfied
      */
-    @SuppressWarnings("fallthrough")
     public boolean isSatisfied(Tableau tableau) {
+        return isSatisfied(tableau,m_groundDisjunctionHeader,m_arguments);
+    }
+    /**
+     * @param tableau tableau
+     * @param groundDisjunctionHeader the header of a ground disjunction
+     * @param arguments its arguments
+     * @return true if one of its disjuncts holds
+     */
+    @SuppressWarnings("fallthrough")
+    public static boolean isSatisfied(Tableau tableau,GroundDisjunctionHeader groundDisjunctionHeader,Node[] arguments) {
         ExtensionManager extensionManager=tableau.m_extensionManager;
-        for (int disjunctIndex=0;disjunctIndex<getNumberOfDisjuncts();disjunctIndex++) {
-            DLPredicate dlPredicate=getDLPredicate(disjunctIndex);
+        int[] disjunctStart=groundDisjunctionHeader.m_disjunctStart;
+        for (int disjunctIndex=0;disjunctIndex<groundDisjunctionHeader.m_dlPredicates.length;disjunctIndex++) {
+            DLPredicate dlPredicate=groundDisjunctionHeader.m_dlPredicates[disjunctIndex];
+            int start=disjunctStart[disjunctIndex];
             switch (dlPredicate.getArity()) {
             case 1:
-                if (extensionManager.containsAssertion(dlPredicate,getArgument(disjunctIndex,0).getCanonicalNode()))
+                if (extensionManager.containsAssertion(dlPredicate,arguments[start+0].getCanonicalNode()))
                     return true;
                 break;
             case 2:
-                if (extensionManager.containsAssertion(dlPredicate,getArgument(disjunctIndex,0).getCanonicalNode(),getArgument(disjunctIndex,1).getCanonicalNode()))
+                if (extensionManager.containsAssertion(dlPredicate,arguments[start+0].getCanonicalNode(),arguments[start+1].getCanonicalNode()))
                     return true;
                 break;
             case 3:
                 if (dlPredicate instanceof AnnotatedEquality) {
-                    if (ExtensionManager.containsAnnotatedEquality(getArgument(disjunctIndex,0).getCanonicalNode(),getArgument(disjunctIndex,1).getCanonicalNode(),getArgument(disjunctIndex,2).getCanonicalNode()))
+                    if (ExtensionManager.containsAnnotatedEquality(arguments[start+0].getCanonicalNode(),arguments[start+1].getCanonicalNode(),arguments[start+2].getCanonicalNode()))
                         return true;
                     break;
                 }
