@@ -96,6 +96,13 @@ public final class Tableau implements Serializable {
     protected GroundDisjunction m_firstUnprocessedGroundDisjunction;
     protected GroundDisjunction m_firstUnprocessedRootGroundDisjunction;
     /**
+     * true if the ground disjunctions over root nodes are taken newest first (see
+     * nextUnprocessedGroundDisjunction): only with at least ROOT_NEWEST_FIRST_INDIVIDUALS individuals
+     */
+    protected boolean m_rootDisjunctionsNewestFirst;
+    /** the number of individuals from which the ground disjunctions over root nodes are taken newest first */
+    public static final int ROOT_NEWEST_FIRST_INDIVIDUALS=100;
+    /**
      * With nominals, every test loads the whole ABox, so that every test made the choices for all
      * individuals again: with many linked individuals, classification and realisation took time
      * quadratic in their number. A test now starts from a model of the ABox that is built once, by
@@ -371,6 +378,10 @@ public final class Tableau implements Serializable {
         m_needsRDFSLiteralExtension=m_permanentHyperresolutionManager.m_tupleConsumersByDeltaPredicate.containsKey(InternalDatatype.RDFS_LITERAL);
         m_checkDatatypes=m_permanentDLOntology.hasDatatypes();
         m_checkUnknownDatatypeRestrictions=m_permanentDLOntology.hasUnknownDatatypeRestrictions();
+        int numberOfIndividuals=m_permanentDLOntology.getAllIndividuals().size();
+        if (m_additionalDLOntology!=null)
+            numberOfIndividuals+=m_additionalDLOntology.getAllIndividuals().size();
+        m_rootDisjunctionsNewestFirst=numberOfIndividuals>=ROOT_NEWEST_FIRST_INDIVIDUALS;
         if (m_additionalHyperresolutionManager!=null) {
             m_needsThingExtension|=m_additionalHyperresolutionManager.m_tupleConsumersByDeltaPredicate.containsKey(AtomicConcept.THING);
             m_needsNamedExtension|=m_additionalHyperresolutionManager.m_tupleConsumersByDeltaPredicate.containsKey(AtomicConcept.INTERNAL_NAMED);
@@ -999,7 +1010,14 @@ public final class Tableau implements Serializable {
      * choice for an individual is then followed by the choices it leads to, so that a clash caused by it is
      * found before the choices for other individuals are made, which backjumping to it would undo. Taken
      * oldest first, the choices for all individuals were made before any of the choices they led to, and
-     * the number of branching points could grow quadratically with the number of individuals.
+     * the number of branching points could grow quadratically with the number of individuals. This holds
+     * only with many individuals (at least ROOT_NEWEST_FIRST_INDIVIDUALS); with few of them, all ground
+     * disjunctions are taken in the order they were derived, as in HermiT 1.4.5.519: with few individuals and
+     * many nodes made by existentials or the nominal introduction rule, the choices for those nodes came
+     * before the choices for the individuals that ended the search, and four of 3,000 random ontologies that
+     * HermiT 1.4.5.519 checks within seconds didn't finish. No order of the ground disjunctions was found that
+     * suits both: with the ground disjunctions over root nodes taken first, 800 linked pizzas took 30 instead
+     * of 0.4 seconds.
      *
      * @return the ground disjunction to process next, or null if there is none
      */
