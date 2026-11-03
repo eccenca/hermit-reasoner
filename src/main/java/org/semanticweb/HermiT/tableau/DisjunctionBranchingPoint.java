@@ -46,7 +46,7 @@ public final class DisjunctionBranchingPoint extends BranchingPoint {
     @Override
     public void startNextChoice(Tableau tableau,DependencySet clashDependencySet) {
         if (tableau.m_useDisjunctionLearning)
-            m_groundDisjunction.getGroundDisjunctionHeader().increaseNumberOfBacktrackings(m_sortedDisjunctIndexes[m_currentIndex]);
+            m_groundDisjunction.getGroundDisjunctionHeader().increaseNumberOfBacktrackings(m_sortedDisjunctIndexes[m_currentIndex],tableau.m_crossPartitionBacktrackings);
         m_currentIndex++;
         assert m_currentIndex<m_groundDisjunction.getNumberOfDisjuncts();
         int currentDisjunctIndex=m_sortedDisjunctIndexes[m_currentIndex];

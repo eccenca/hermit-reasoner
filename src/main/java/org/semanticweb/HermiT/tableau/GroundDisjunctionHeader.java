@@ -48,7 +48,7 @@ public final class GroundDisjunctionHeader {
         // Next, we have the atomic concept disjuncts
         // Finally, we have the at least concepts that are not over a negated atomic concept
         // Later on we will ensure that disjunction learning (if enabled) does not move the disjuncts
-        // out of their partition.
+        // out of their partition, unless one was backtracked from far more often (see increaseNumberOfBacktrackings).
         int numberOfAtLeastPositiveDisjuncts=0;
         int numberOfAtLeastNegativeDisjuncts=0;
         for (int index=0;index<dlPredicates.length;index++)
@@ -96,6 +96,14 @@ public final class GroundDisjunctionHeader {
      * @param disjunctIndex disjunctIndex
      */
     public void increaseNumberOfBacktrackings(int disjunctIndex) {
+        increaseNumberOfBacktrackings(disjunctIndex,Integer.MAX_VALUE);
+    }
+    /**
+     * @param disjunctIndex the disjunct backtracked from
+     * @param crossPartitionBacktrackings how many more backtrackings than the next disjunct a disjunct needs
+     *        to move past the end of its partition
+     */
+    public void increaseNumberOfBacktrackings(int disjunctIndex,int crossPartitionBacktrackings) {
         for (int index=0;index<m_disjunctIndexesWithBacktrackings.length;index++) {
             DisjunctIndexWithBacktrackings disjunctIndexWithBacktrackings=m_disjunctIndexesWithBacktrackings[index];
             if (disjunctIndexWithBacktrackings.m_disjunctIndex==disjunctIndex) {
@@ -108,7 +116,11 @@ public final class GroundDisjunctionHeader {
                 else partitionEnd=m_disjunctIndexesWithBacktrackings.length;
                 int currentIndex=index;
                 int nextIndex=currentIndex+1;
-                while (nextIndex<partitionEnd && disjunctIndexWithBacktrackings.m_numberOfBacktrackings>m_disjunctIndexesWithBacktrackings[nextIndex].m_numberOfBacktrackings) {
+                // a disjunct also moves past the end of its partition once it was backtracked from
+                // crossPartitionBacktrackings more times than the next disjunct: with a symmetric property,
+                // C = <=2 p and C [= p value i, every node took C before >=3 p, all of them became
+                // neighbours of i, and merging them down to two didn't end in minutes
+                while (nextIndex<m_disjunctIndexesWithBacktrackings.length && disjunctIndexWithBacktrackings.m_numberOfBacktrackings>m_disjunctIndexesWithBacktrackings[nextIndex].m_numberOfBacktrackings+(nextIndex<partitionEnd ? 0L : crossPartitionBacktrackings)) {
                     m_disjunctIndexesWithBacktrackings[currentIndex]=m_disjunctIndexesWithBacktrackings[nextIndex];
                     m_disjunctIndexesWithBacktrackings[nextIndex]=disjunctIndexWithBacktrackings;
                     currentIndex=nextIndex;
