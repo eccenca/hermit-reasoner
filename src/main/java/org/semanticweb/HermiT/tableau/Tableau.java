@@ -28,6 +28,7 @@ import java.util.Set;
 
 import org.semanticweb.HermiT.existentials.ExistentialExpansionStrategy;
 import org.semanticweb.HermiT.model.Atom;
+import org.semanticweb.HermiT.model.AtLeastConcept;
 import org.semanticweb.HermiT.model.AtomicConcept;
 import org.semanticweb.HermiT.model.AtomicRole;
 import org.semanticweb.HermiT.model.Constant;
@@ -39,10 +40,12 @@ import org.semanticweb.HermiT.model.DescriptionGraph;
 import org.semanticweb.HermiT.model.Equality;
 import org.semanticweb.HermiT.model.ExistentialConcept;
 import org.semanticweb.HermiT.model.Individual;
+import org.semanticweb.HermiT.model.InverseRole;
 import org.semanticweb.HermiT.model.Inequality;
 import org.semanticweb.HermiT.model.InternalDatatype;
 import org.semanticweb.HermiT.model.LiteralConcept;
 import org.semanticweb.HermiT.model.NegatedAtomicRole;
+import org.semanticweb.HermiT.model.Role;
 import org.semanticweb.HermiT.model.Term;
 import org.semanticweb.HermiT.monitor.TableauMonitor;
 import org.semanticweb.HermiT.tableau.Node.NodeState;
@@ -142,6 +145,9 @@ public final class Tableau implements Serializable {
      */
     protected Map<Individual,Set<AtomicConcept>> m_conceptsToAvoid;
     protected Map<Node,Set<AtomicConcept>> m_conceptsToAvoidByNode;
+    /** retrievals of the neighbours of a node, for isSatisfiedByNeighbour */
+    protected transient ExtensionTable.Retrieval m_neighbourRetrieval01Bound;
+    protected transient ExtensionTable.Retrieval m_neighbourRetrieval02Bound;
     /** the number of iterations after which a test stops with an IterationLimitExceededException, 0 for no limit */
     protected long m_iterationLimit;
     protected long m_iterationsOfLastRun;
@@ -610,18 +616,68 @@ public final class Tableau implements Serializable {
         m_conceptsToAvoid=conceptsToAvoid;
         m_conceptsToAvoidByNode=null;
     }
+    /**
+     * Orders the disjuncts for a model that avoids the concepts to avoid: the avoided ones last, and first
+     * an existential that a neighbour of the node already satisfies, which adds no node. A new node can
+     * make the node an instance of the concepts to avoid, and a later clash of such a choice may only be
+     * resolved by an avoided disjunct of a newer choice: with linked pizzas, a pizza with anchovies took
+     * "has a meat topping" instead of "has a fish topping", got a new topping node, and then had enough
+     * toppings to be an InterestingPizza.
+     */
     protected int[] moveAvoidedDisjunctsLast(GroundDisjunction groundDisjunction,int[] sortedDisjunctIndexes) {
         int[] result=new int[sortedDisjunctIndexes.length];
         int next=0;
-        for (int pass=0;pass<2;pass++)
+        for (int pass=0;pass<3;pass++)
             for (int disjunctIndex : sortedDisjunctIndexes) {
                 DLPredicate dlPredicate=groundDisjunction.getDLPredicate(disjunctIndex);
                 Set<AtomicConcept> concepts=dlPredicate instanceof AtomicConcept ? m_conceptsToAvoidByNode.get(groundDisjunction.getArgument(disjunctIndex,0)) : null;
-                boolean avoided=concepts!=null && concepts.contains(dlPredicate);
-                if (avoided==(pass==1))
+                int disjunctPass;
+                if (concepts!=null && concepts.contains(dlPredicate))
+                    disjunctPass=2;
+                else if (dlPredicate instanceof AtLeastConcept && isSatisfiedByNeighbour((AtLeastConcept)dlPredicate,groundDisjunction.getArgument(disjunctIndex,0)))
+                    disjunctPass=0;
+                else
+                    disjunctPass=1;
+                if (disjunctPass==pass)
                     result[next++]=disjunctIndex;
             }
         return result;
+    }
+    /**
+     * @return true if a neighbour of the node that isn't blocked (or is its child) has the concept of the
+     *         existential, with one as the number
+     */
+    protected boolean isSatisfiedByNeighbour(AtLeastConcept atLeastConcept,Node node) {
+        if (atLeastConcept.getNumber()!=1)
+            return false;
+        Role role=atLeastConcept.getOnRole();
+        ExtensionTable.Retrieval retrieval;
+        int neighbourIndex;
+        if (role instanceof AtomicRole) {
+            if (m_neighbourRetrieval01Bound==null)
+                m_neighbourRetrieval01Bound=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { true,true,false },ExtensionTable.View.TOTAL);
+            retrieval=m_neighbourRetrieval01Bound;
+            retrieval.getBindingsBuffer()[0]=role;
+            retrieval.getBindingsBuffer()[1]=node;
+            neighbourIndex=2;
+        }
+        else {
+            if (m_neighbourRetrieval02Bound==null)
+                m_neighbourRetrieval02Bound=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { true,false,true },ExtensionTable.View.TOTAL);
+            retrieval=m_neighbourRetrieval02Bound;
+            retrieval.getBindingsBuffer()[0]=((InverseRole)role).getInverseOf();
+            retrieval.getBindingsBuffer()[2]=node;
+            neighbourIndex=1;
+        }
+        retrieval.open();
+        Object[] tupleBuffer=retrieval.getTupleBuffer();
+        while (!retrieval.afterLast()) {
+            Node neighbour=(Node)tupleBuffer[neighbourIndex];
+            if ((!neighbour.isBlocked() || node.isParentOf(neighbour)) && m_extensionManager.containsConceptAssertion(atLeastConcept.getToConcept(),neighbour))
+                return true;
+            retrieval.next();
+        }
+        return false;
     }
     /**
      * Makes the following tests stop with an IterationLimitExceededException after the given number
