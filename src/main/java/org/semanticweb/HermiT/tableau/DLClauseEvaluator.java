@@ -746,6 +746,10 @@ public class DLClauseEvaluator implements Serializable {
             Node[] arguments=new Node[m_copyValuesToArguments.length];
             for (int argumentIndex=m_copyValuesToArguments.length-1;argumentIndex>=0;--argumentIndex)
                 arguments[argumentIndex]=(Node)m_valuesBuffer[m_copyValuesToArguments[argumentIndex]];
+            // checked before the dependency set is made permanent, which with long dependency sets (a chain
+            // of 800 choices) took most of the time of a test, for disjunctions that hold already
+            if (GroundDisjunction.isSatisfied(m_tableau,m_groundDisjunctionHeader,arguments))
+                return programCounter+1;
             boolean[] isCore=new boolean[m_copyIsCore.length];
             for (int copyIndex=m_copyIsCore.length-1;copyIndex>=0;--copyIndex) {
                 int copyFrom=m_copyIsCore[copyIndex];
@@ -755,8 +759,7 @@ public class DLClauseEvaluator implements Serializable {
                     isCore[copyIndex]=m_coreVariables[copyFrom];
             }
             GroundDisjunction groundDisjunction=new GroundDisjunction(m_tableau,m_groundDisjunctionHeader,arguments,isCore,m_tableau.m_dependencySetFactory.getPermanent(m_dependencySet));
-            if (!groundDisjunction.isSatisfied(m_tableau))
-                m_tableau.addGroundDisjunction(groundDisjunction);
+            m_tableau.addGroundDisjunction(groundDisjunction);
             return programCounter+1;
         }
         @Override
