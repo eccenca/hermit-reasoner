@@ -31,7 +31,10 @@ Three system properties check the faster ways of this fork against slower ones, 
 
 ## Known issues
 
-None known.
+None known. On the random test ontologies (3,000 with nominals, and 2,000 with many property
+axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20
+seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which
+it rejects.
 
 ## License
 
