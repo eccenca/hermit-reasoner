@@ -476,22 +476,12 @@ public class InstanceManager {
             try {
                 for (;m_currentIndividualIndex<m_individuals.length && noAdditionalAxioms < thresholdForAdditionalAxioms;m_currentIndividualIndex++) {
                     Individual ind=m_individuals[m_currentIndividualIndex];
-                    for (AtomicRole objectRole : m_complexRoles) {
-                        completedSteps++;
-                        if (monitor!=null)
-                            monitor.reasonerTaskProgressChanged(completedSteps,steps);
-                        OWLObjectProperty objectProperty=factory.getOWLObjectProperty(IRI.create(objectRole.getIRI()));
-                        String indIRI=ind.getIRI();
-                        OWLClass classForIndividual=factory.getOWLClass(IRI.create("internal:individual-concept#"+indIRI));
-                        OWLAxiom axiom=factory.getOWLClassAssertionAxiom(classForIndividual,factory.getOWLNamedIndividual(IRI.create(indIRI)));
-                        additionalAxioms.add(axiom); // A_a(a)
-                        AtomicConcept conceptForRole=AtomicConcept.create("internal:individual-concept#"+objectRole.getIRI()+"#"+indIRI);
-                        OWLClass classForRoleAndIndividual=factory.getOWLClass(IRI.create(conceptForRole.getIRI()));
-                        axiom=factory.getOWLSubClassOfAxiom(classForIndividual,factory.getOWLObjectAllValuesFrom(objectProperty,classForRoleAndIndividual));
-                        additionalAxioms.add(axiom); // A_a implies forall r.A_a^r
-                        noAdditionalAxioms+=2;
-                        m_interruptFlag.checkInterrupt();
-                    }
+                    completedSteps+=m_complexRoles.size();
+                    if (monitor!=null)
+                        monitor.reasonerTaskProgressChanged(completedSteps,steps);
+                    addAxiomsForReadingOffComplexProperties(factory,ind.getIRI(),additionalAxioms);
+                    noAdditionalAxioms+=2*m_complexRoles.size();
+                    m_interruptFlag.checkInterrupt();
                 }
             } finally {
                 m_interruptFlag.endTask();
@@ -503,6 +493,55 @@ public class InstanceManager {
             m_currentIndividualIndex=m_individuals.length-1;
             return new OWLAxiom[0];
         }
+    }
+    /**
+     * Adds the axioms for reading off the complex property instances of an individual: A_a(a), and
+     * A_a implies forall r.A_a^r for each complex role r.
+     *
+     * @param factory factory
+     * @param indIRI the IRI of the individual
+     * @param additionalAxioms receives the axioms
+     */
+    public void addAxiomsForReadingOffComplexProperties(OWLDataFactory factory, String indIRI, List<OWLAxiom> additionalAxioms) {
+        OWLClass classForIndividual=factory.getOWLClass(IRI.create("internal:individual-concept#"+indIRI));
+        for (AtomicRole objectRole : m_complexRoles) {
+            OWLObjectProperty objectProperty=factory.getOWLObjectProperty(IRI.create(objectRole.getIRI()));
+            additionalAxioms.add(factory.getOWLClassAssertionAxiom(classForIndividual,factory.getOWLNamedIndividual(IRI.create(indIRI)))); // A_a(a)
+            OWLClass classForRoleAndIndividual=factory.getOWLClass(IRI.create("internal:individual-concept#"+objectRole.getIRI()+"#"+indIRI));
+            additionalAxioms.add(factory.getOWLSubClassOfAxiom(classForIndividual,factory.getOWLObjectAllValuesFrom(objectProperty,classForRoleAndIndividual))); // A_a implies forall r.A_a^r
+        }
+    }
+    /**
+     * The individuals whose axioms getAxiomsForReadingOffCompexProperties would give next, without
+     * making the axioms, which are the same for every individual (see addAxiomsForReadingOffComplexProperties).
+     *
+     * @param monitor monitor
+     * @param _completedSteps completedSteps
+     * @param steps steps
+     * @return the individuals, none if there are no complex roles or all have been read off
+     */
+    public List<Individual> getIndividualsForReadingOffComplexProperties(ReasonerProgressMonitor monitor, int _completedSteps, int steps) {
+        List<Individual> individuals=new ArrayList<>();
+        if (!m_complexRoles.isEmpty()) {
+            int noAdditionalAxioms=0;
+            m_interruptFlag.startTask();
+            int completedSteps=_completedSteps;
+            try {
+                for (;m_currentIndividualIndex<m_individuals.length && noAdditionalAxioms < thresholdForAdditionalAxioms;m_currentIndividualIndex++) {
+                    individuals.add(m_individuals[m_currentIndividualIndex]);
+                    completedSteps+=m_complexRoles.size();
+                    if (monitor!=null)
+                        monitor.reasonerTaskProgressChanged(completedSteps,steps);
+                    noAdditionalAxioms+=2*m_complexRoles.size();
+                    m_interruptFlag.checkInterrupt();
+                }
+            } finally {
+                m_interruptFlag.endTask();
+            }
+        }
+        else
+            m_currentIndividualIndex=m_individuals.length-1;
+        return individuals;
     }
     /**
      * @param monitor monitor

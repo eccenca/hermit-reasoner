@@ -19,6 +19,7 @@ package org.semanticweb.HermiT.tableau;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -480,7 +481,7 @@ public final class Tableau implements Serializable {
         if (m_tableauMonitor!=null)
             m_tableauMonitor.isSatisfiableStarted(reasoningTaskDescription);
         if (canBuildABoxModelAvoiding(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency)) {
-            boolean result=buildABoxModel(termsToNodes,nodesForIndividuals);
+            boolean result=buildABoxModel(termsToNodes,nodesForIndividuals,null,null);
             if (m_tableauMonitor!=null)
                 m_tableauMonitor.isSatisfiableFinished(reasoningTaskDescription,result);
             return result;
@@ -534,6 +535,9 @@ public final class Tableau implements Serializable {
                 termsToNodes.putAll(originalTermsToNodes);
             }
             result=isSatisfiableFromScratch(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+            // the test built the model of the ABox again, so the next test tries it again
+            if (m_aboxModelLevel>=0)
+                m_testsFromScratch=0;
             if (resultOnABoxModel!=null && resultOnABoxModel.booleanValue()!=result)
                 throw new IllegalStateException("The test "+reasoningTaskDescription+" gave "+resultOnABoxModel+" on the model of the ABox and "+result+" from scratch.");
         }
@@ -542,6 +546,8 @@ public final class Tableau implements Serializable {
         return result;
     }
     protected boolean isSatisfiableFromScratch(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
+        if (canKeepModelOfTest(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,nodesForIndividuals))
+            return buildABoxModel(termsToNodes,nodesForIndividuals,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency);
         clear();
         if (loadPermanentABox) {
             for (Atom atom : m_permanentDLOntology.getPositiveFacts())
@@ -667,6 +673,32 @@ public final class Tableau implements Serializable {
         return !(!loadPermanentABox || m_conceptsToAvoid!=null || m_aboxModelInconsistent || (loadAdditionalABox && hasAdditionalFacts() && !m_additionalExtendsABoxModel) || !m_permanentDLOntology.hasNominals() || m_hasDescriptionGraphs);
     }
     /**
+     * A test done from scratch cleared the model of the ABox, which the next test on it had to build
+     * again: with 20,000 linked pizzas, testing the possible instances of a class together from scratch
+     * made the reading-off of property instances build it again, in 7 seconds. The model of a test from
+     * scratch is a model of the ABox too, if the facts of the test only hold in it: if they are about
+     * individuals of the ABox and depend on a branching point of their own, which tests on the model
+     * treat like a choice of it. Such a test now builds the model of the ABox, with its facts.
+     *
+     * @return true if the model of the test can become the model of the ABox: tests could use the model,
+     *         and the test has only facts that depend on a branching point, about individuals of the
+     *         ABox, and doesn't load the facts of the additional DL-ontology
+     */
+    protected boolean canKeepModelOfTest(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Individual,Node> nodesForIndividuals) {
+        if (!isABoxModelUsable(loadPermanentABox,loadAdditionalABox) || (loadAdditionalABox && hasAdditionalFacts()) || !isEmpty(perTestPositiveFactsNoDependency) || !isEmpty(perTestNegativeFactsNoDependency))
+            return false;
+        Set<Individual> individuals=m_permanentDLOntology.getAllIndividuals();
+        if (nodesForIndividuals!=null && !individuals.containsAll(nodesForIndividuals.keySet()))
+            return false;
+        for (Set<Atom> facts : Arrays.asList(perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency))
+            if (facts!=null)
+                for (Atom atom : facts)
+                    for (int argumentIndex=0;argumentIndex<atom.getArity();argumentIndex++)
+                        if (!individuals.contains(atom.getArgument(argumentIndex)))
+                            return false;
+        return true;
+    }
+    /**
      * @return the number of iterations a test on the model of the ABox, or a test from scratch
      *         instead of one on it, may take before it is done the other way: four times the
      *         iterations of building the model, plus 10,000
@@ -700,7 +732,7 @@ public final class Tableau implements Serializable {
      */
     protected Boolean isSatisfiableOnABoxModel(Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
         try {
-            if (m_aboxModelLevel<0 && !buildABoxModel(new HashMap<>(),null))
+            if (m_aboxModelLevel<0 && !buildABoxModel(new HashMap<>(),null,null,null))
                 return null;
             // undoes the previous test, which is kept until now so that its model can be read
             backtrackTo(m_aboxModelLevel);
@@ -785,9 +817,12 @@ public final class Tableau implements Serializable {
      *
      * @param termsToNodes receives the nodes of the terms
      * @param nodesForIndividuals individuals that get a node if they have none, and receive it; or null
-     * @return false if the ABox is inconsistent
+     * @param positiveTestFacts facts of a test whose model becomes the model of the ABox (see
+     *        canKeepModelOfTest), or null
+     * @param negativeTestFacts negative facts of such a test, or null
+     * @return false if the ABox, with the facts of the test, is inconsistent
      */
-    protected boolean buildABoxModel(Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
+    protected boolean buildABoxModel(Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals,Set<Atom> positiveTestFacts,Set<Atom> negativeTestFacts) {
         clear();
         for (Atom atom : m_permanentDLOntology.getPositiveFacts())
             loadPositiveFact(termsToNodes,atom,m_dependencySetFactory.emptySet());
@@ -801,6 +836,27 @@ public final class Tableau implements Serializable {
         m_branchingPoints[0]=new BranchingPoint(this);
         m_currentBranchingPoint++;
         m_nonbacktrackableBranchingPoint=m_currentBranchingPoint;
+        // the facts of a test depend on a branching point of their own, like a choice of the model: a
+        // later test whose clash depends on them is done from scratch; while the model is built, it
+        // can't be backtracked, as the facts of a test from scratch can't
+        boolean hasTestFacts=!isEmpty(positiveTestFacts) || !isEmpty(negativeTestFacts);
+        if (hasTestFacts) {
+            for (Set<Atom> facts : Arrays.asList(positiveTestFacts,negativeTestFacts))
+                if (facts!=null)
+                    for (Atom atom : facts)
+                        for (int argumentIndex=0;argumentIndex<atom.getArity();argumentIndex++)
+                            if (termsToNodes.get(atom.getArgument(argumentIndex))==null)
+                                loadPositiveFact(termsToNodes,Atom.create(AtomicConcept.THING,atom.getArgument(argumentIndex)),m_dependencySetFactory.emptySet());
+            pushBranchingPoint(new BranchingPoint(this));
+            m_nonbacktrackableBranchingPoint=m_currentBranchingPoint;
+            DependencySet dependencySet=m_dependencySetFactory.addBranchingPoint(m_dependencySetFactory.emptySet(),m_currentBranchingPoint);
+            if (positiveTestFacts!=null)
+                for (Atom atom : positiveTestFacts)
+                    loadPositiveFact(termsToNodes,atom,dependencySet);
+            if (negativeTestFacts!=null)
+                for (Atom atom : negativeTestFacts)
+                    loadNegativeFact(termsToNodes,atom,dependencySet);
+        }
         if (m_firstTableauNode==null)
             createNewNINode(m_dependencySetFactory.emptySet());
         if (m_conceptsToAvoid!=null) {
@@ -815,10 +871,11 @@ public final class Tableau implements Serializable {
             for (Map.Entry<Individual,Node> entry : nodesForIndividuals.entrySet())
                 entry.setValue(termsToNodes.get(entry.getKey()));
         if (!runCalculus()) {
-            m_aboxModelInconsistent=true;
+            if (!hasTestFacts)
+                m_aboxModelInconsistent=true;
             return false;
         }
-        m_aboxModelDeterministic=m_isCurrentModelDeterministic;
+        m_aboxModelDeterministic=m_isCurrentModelDeterministic && !hasTestFacts;
         m_aboxModelIterations=m_iterationsOfLastRun;
         pushBranchingPoint(new BranchingPoint(this));
         m_aboxModelLevel=m_currentBranchingPoint;

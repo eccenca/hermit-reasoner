@@ -29,6 +29,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,6 +63,7 @@ import org.semanticweb.HermiT.model.Atom;
 import org.semanticweb.HermiT.model.AtomicConcept;
 import org.semanticweb.HermiT.model.AtomicRole;
 import org.semanticweb.HermiT.model.Constant;
+import org.semanticweb.HermiT.model.DLClause;
 import org.semanticweb.HermiT.model.DLOntology;
 import org.semanticweb.HermiT.model.DescriptionGraph;
 import org.semanticweb.HermiT.model.Equality;
@@ -69,6 +71,8 @@ import org.semanticweb.HermiT.model.Individual;
 import org.semanticweb.HermiT.model.Inequality;
 import org.semanticweb.HermiT.model.InverseRole;
 import org.semanticweb.HermiT.model.Role;
+import org.semanticweb.HermiT.model.Term;
+import org.semanticweb.HermiT.model.Variable;
 import org.semanticweb.HermiT.monitor.TableauMonitor;
 import org.semanticweb.HermiT.monitor.TableauMonitorFork;
 import org.semanticweb.HermiT.monitor.Timer;
@@ -667,11 +671,11 @@ public class Reasoner implements OWLReasoner {
                 int steps=stepsAdditionalAxioms+(chunks*stepsRewritingAdditionalAxioms)+(chunks*stepsTableauExpansion)+stepsInitialiseKnownPossible;
                 int startIndividualIndex=0;
                 int completedSteps=0;
-                OWLAxiom[] additionalAxioms=m_instanceManager.getAxiomsForReadingOffCompexProperties(getDataFactory(),m_configuration.reasonerProgressMonitor,completedSteps,steps);
+                List<Individual> individuals=m_instanceManager.getIndividualsForReadingOffComplexProperties(m_configuration.reasonerProgressMonitor,completedSteps,steps);
                 completedSteps+=stepsAdditionalAxioms/chunks;
                 boolean moreWork=true;
                 while (moreWork) {
-                    Tableau tableau=getTableau(additionalAxioms);
+                    Tableau tableau=individuals.isEmpty() ? getTableau() : getTableau(createDLOntologyForReadingOffComplexProperties(individuals));
                     completedSteps+=stepsRewritingAdditionalAxioms;
                     if (m_configuration.reasonerProgressMonitor!=null)
                         m_configuration.reasonerProgressMonitor.reasonerTaskProgressChanged(completedSteps,steps);
@@ -687,9 +691,9 @@ public class Reasoner implements OWLReasoner {
                         completedSteps=m_instanceManager.initializeKnowAndPossiblePropertyInstances(m_configuration.reasonerProgressMonitor,startIndividualIndex,completedSteps,steps);
                     tableau.clearAdditionalDLOntology();
                     startIndividualIndex=m_instanceManager.getCurrentIndividualIndex();
-                    additionalAxioms=m_instanceManager.getAxiomsForReadingOffCompexProperties(getDataFactory(),m_configuration.reasonerProgressMonitor,completedSteps,steps);
+                    individuals=m_instanceManager.getIndividualsForReadingOffComplexProperties(m_configuration.reasonerProgressMonitor,completedSteps,steps);
                     completedSteps+=stepsAdditionalAxioms/chunks;
-                    moreWork=additionalAxioms.length>0;
+                    moreWork=!individuals.isEmpty();
                 }
                 if (m_isConsistent==null)
                     m_isConsistent=Boolean.valueOf(isConsistent);
@@ -765,7 +769,7 @@ public class Reasoner implements OWLReasoner {
                     break;
                 m_instanceManager.useModelAvoidingPossibleTypes(nodesForIndividuals);
                 Map<Individual,Set<AtomicConcept>> remainingPossibleTypes=m_instanceManager.getPossibleTypes();
-                if (remainingPossibleTypes.equals(possibleTypes))
+                if (remainingPossibleTypes.equals(possibleTypes) || hasOneMostSpecificConcept(remainingPossibleTypes))
                     break;
                 possibleTypes=remainingPossibleTypes;
             }
@@ -777,6 +781,42 @@ public class Reasoner implements OWLReasoner {
         finally {
             tableau.setIterationLimit(0);
         }
+    }
+    /**
+     * Another model avoiding the possible types that are left helps only if they include types that exclude
+     * each other, of which the last model could avoid only one, e.g. vegetarian and non-vegetarian pizza. If
+     * they are one concept and its superclasses, the next model would avoid that concept as the last one did,
+     * and testing its possible instances together does that better: with 20,000 linked pizzas, a second
+     * model avoiding the 779 that may be an InterestingPizza refuted none of them, and took 5 seconds.
+     *
+     * @param possibleTypes the possible types of the individuals
+     * @return true if one of the concepts is a subclass of all others; false if the classes aren't classified
+     */
+    protected boolean hasOneMostSpecificConcept(Map<Individual,Set<AtomicConcept>> possibleTypes) {
+        // without the classification of the classes, the rounds go on as before
+        if (m_atomicConceptHierarchy==null)
+            return false;
+        Set<AtomicConcept> concepts=new HashSet<>();
+        for (Set<AtomicConcept> types : possibleTypes.values())
+            concepts.addAll(types);
+        AtomicConcept mostSpecific=null;
+        for (AtomicConcept concept : concepts) {
+            HierarchyNode<AtomicConcept> node=m_atomicConceptHierarchy.getNodeForElement(concept);
+            if (node==null)
+                return false;
+            boolean isSubclassOfAll=true;
+            for (AtomicConcept other : concepts)
+                if (!node.getEquivalentElements().contains(other) && !node.getAncestorNodes().contains(m_atomicConceptHierarchy.getNodeForElement(other))) {
+                    isSubclassOfAll=false;
+                    break;
+                }
+            if (isSubclassOfAll) {
+                if (mostSpecific!=null && !node.getEquivalentElements().contains(mostSpecific))
+                    return false;
+                mostSpecific=concept;
+            }
+        }
+        return mostSpecific!=null;
     }
     @Override
     public boolean isConsistent() {
@@ -2316,15 +2356,116 @@ public class Reasoner implements OWLReasoner {
     public Tableau getTableau(OWLAxiom... additionalAxioms) throws IllegalArgumentException {
         if (additionalAxioms==null || additionalAxioms.length==0)
             return getTableau();
-        else {
-            DLOntology deltaDLOntology=createDeltaDLOntology(m_configuration,m_dlOntology,additionalAxioms);
-            if (m_tableau.supportsAdditionalDLOntology(deltaDLOntology)) {
-                m_tableau.setAdditionalDLOntology(deltaDLOntology);
-                return m_tableau;
-            }
-            else
-                return createTableau(m_interruptFlag,m_configuration,m_dlOntology,deltaDLOntology,m_prefixes);
+        else
+            return getTableau(createDeltaDLOntology(m_configuration,m_dlOntology,additionalAxioms));
+    }
+    /**
+     * @param deltaDLOntology the DL-ontology to add
+     * @return the tableau of the reasoner with it as its additional DL-ontology, or a new tableau if
+     *         that doesn't support it
+     */
+    protected Tableau getTableau(DLOntology deltaDLOntology) {
+        if (m_tableau.supportsAdditionalDLOntology(deltaDLOntology)) {
+            m_tableau.setAdditionalDLOntology(deltaDLOntology);
+            return m_tableau;
         }
+        else
+            return createTableau(m_interruptFlag,m_configuration,m_dlOntology,deltaDLOntology,m_prefixes);
+    }
+    protected static final String READING_OFF_TEMPLATE_IRI="internal:individual-template";
+    /**
+     * The DL-ontology of the axioms for reading off the complex property instances of the individuals
+     * (InstanceManager.addAxiomsForReadingOffComplexProperties). They are the same for every individual,
+     * so those of a template individual are clausified, and their DL-clauses and facts are copied for
+     * each individual, with its own copies of the fresh concepts; clausifying the axioms of all
+     * individuals took 2.9 seconds for 20,000 linked pizzas. If the template gives anything but atomic
+     * concepts and roles, the axioms of all individuals are clausified, as before.
+     *
+     * @param individuals the individuals
+     * @return the DL-ontology
+     */
+    protected DLOntology createDLOntologyForReadingOffComplexProperties(List<Individual> individuals) {
+        OWLDataFactory factory=getDataFactory();
+        List<OWLAxiom> templateAxioms=new ArrayList<>();
+        m_instanceManager.addAxiomsForReadingOffComplexProperties(factory,READING_OFF_TEMPLATE_IRI,templateAxioms);
+        DLOntology template=createDeltaDLOntology(m_configuration,m_dlOntology,templateAxioms.toArray(new OWLAxiom[0]));
+        Individual templateIndividual=Individual.create(READING_OFF_TEMPLATE_IRI);
+        Set<AtomicConcept> freshConcepts=new HashSet<>(template.getAllAtomicConcepts());
+        freshConcepts.removeAll(m_dlOntology.getAllAtomicConcepts());
+        if (!isCopyableTemplate(template,templateIndividual,freshConcepts)) {
+            List<OWLAxiom> axioms=new ArrayList<>();
+            for (Individual individual : individuals)
+                m_instanceManager.addAxiomsForReadingOffComplexProperties(factory,individual.getIRI(),axioms);
+            return createDeltaDLOntology(m_configuration,m_dlOntology,axioms.toArray(new OWLAxiom[0]));
+        }
+        // in a fixed order, as from the clausification
+        Set<DLClause> dlClauses=new LinkedHashSet<>();
+        Set<Atom> positiveFacts=new LinkedHashSet<>();
+        Set<AtomicConcept> atomicConcepts=new HashSet<>(template.getAllAtomicConcepts());
+        atomicConcepts.removeAll(freshConcepts);
+        Set<Individual> allIndividuals=new LinkedHashSet<>();
+        Map<Term,Term> copies=new HashMap<>();
+        for (Individual individual : individuals) {
+            String iri=individual.getIRI();
+            Individual namedIndividual=Individual.create(iri);
+            Map<AtomicConcept,AtomicConcept> conceptCopies=new HashMap<>();
+            for (AtomicConcept concept : freshConcepts) {
+                String conceptIRI=concept.getIRI();
+                AtomicConcept copy=AtomicConcept.create(conceptIRI.contains(READING_OFF_TEMPLATE_IRI) ? conceptIRI.replace(READING_OFF_TEMPLATE_IRI,iri) : conceptIRI+"#"+iri);
+                conceptCopies.put(concept,copy);
+                atomicConcepts.add(copy);
+            }
+            copies.clear();
+            copies.put(templateIndividual,namedIndividual);
+            for (DLClause dlClause : template.getDLClauses()) {
+                Atom[] head=new Atom[dlClause.getHeadLength()];
+                for (int index=0;index<head.length;index++)
+                    head[index]=copyAtom(dlClause.getHeadAtom(index),conceptCopies,copies);
+                Atom[] body=new Atom[dlClause.getBodyLength()];
+                for (int index=0;index<body.length;index++)
+                    body[index]=copyAtom(dlClause.getBodyAtom(index),conceptCopies,copies);
+                dlClauses.add(DLClause.create(head,body));
+            }
+            for (Atom fact : template.getPositiveFacts())
+                positiveFacts.add(copyAtom(fact,conceptCopies,copies));
+            allIndividuals.add(namedIndividual);
+        }
+        return new DLOntology(template.getOntologyIRI(),dlClauses,positiveFacts,new HashSet<>(),atomicConcepts,template.getAllAtomicObjectRoles(),template.getAllComplexObjectRoles(),template.getAllAtomicDataRoles(),template.getAllUnknownDatatypeRestrictions(),template.getDefinedDatatypeIRIs(),allIndividuals,template.hasInverseRoles(),template.hasAtMostRestrictions(),template.hasNominals(),template.hasDatatypes());
+    }
+    /**
+     * @return true if the DL-clauses and facts of the template have only atomic concepts and roles, the
+     *         template individual and variables, and it has no other individuals and no negative facts
+     */
+    protected static boolean isCopyableTemplate(DLOntology template,Individual templateIndividual,Set<AtomicConcept> freshConcepts) {
+        if (!template.getNegativeFacts().isEmpty() || !template.getAllUnknownDatatypeRestrictions().isEmpty() || !template.getAllIndividuals().equals(Collections.singleton(templateIndividual)))
+            return false;
+        List<Atom> atoms=new ArrayList<>(template.getPositiveFacts());
+        for (DLClause dlClause : template.getDLClauses()) {
+            for (int index=0;index<dlClause.getHeadLength();index++)
+                atoms.add(dlClause.getHeadAtom(index));
+            for (int index=0;index<dlClause.getBodyLength();index++)
+                atoms.add(dlClause.getBodyAtom(index));
+        }
+        for (Atom atom : atoms) {
+            if (!(atom.getDLPredicate() instanceof AtomicConcept) && !(atom.getDLPredicate() instanceof AtomicRole))
+                return false;
+            for (int index=0;index<atom.getArity();index++) {
+                Term argument=atom.getArgument(index);
+                if (!(argument instanceof Variable) && !argument.equals(templateIndividual))
+                    return false;
+            }
+        }
+        return true;
+    }
+    protected static Atom copyAtom(Atom atom,Map<AtomicConcept,AtomicConcept> conceptCopies,Map<Term,Term> copies) {
+        Object dlPredicate=atom.getDLPredicate();
+        AtomicConcept conceptCopy=dlPredicate instanceof AtomicConcept ? conceptCopies.get(dlPredicate) : null;
+        Term[] arguments=new Term[atom.getArity()];
+        for (int index=0;index<arguments.length;index++) {
+            Term argument=atom.getArgument(index);
+            arguments[index]=copies.getOrDefault(argument,argument);
+        }
+        return Atom.create(conceptCopy!=null ? conceptCopy : atom.getDLPredicate(),arguments);
     }
     protected static Tableau createTableau(InterruptFlag interruptFlag,Configuration configuration,DLOntology permanentDLOntology,DLOntology additionalDLOntology,Prefixes prefixes) throws IllegalArgumentException {
         boolean hasInverseRoles=(permanentDLOntology.hasInverseRoles() || (additionalDLOntology!=null && additionalDLOntology.hasInverseRoles()));
