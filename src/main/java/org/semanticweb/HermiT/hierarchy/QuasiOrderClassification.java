@@ -302,7 +302,9 @@ public class QuasiOrderClassification {
             Object conceptObject=table.getTupleObject(tupleIndex,0);
             if (conceptObject instanceof AtomicConcept && m_elements.contains(conceptObject)) {
                 Node node=(Node)table.getTupleObject(tupleIndex,1);
-                if (node.getNodeType()!=NodeType.NAMED_NODE)
+                // the nodes made by existentials too (e.g. the base of every pizza): read off after
+                // every test, they made classification time grow with the number of individuals
+                if (node.getNodeType()!=NodeType.NAMED_NODE && !m_tableau.isCompleteInABoxModel(node))
                     otherTuples.add(tupleIndex);
                 else if (node.isActive())
                     labels.computeIfAbsent(node,key->new HashSet<>()).add((AtomicConcept)conceptObject);

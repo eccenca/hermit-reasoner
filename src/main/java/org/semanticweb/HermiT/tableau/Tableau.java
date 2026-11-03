@@ -20,6 +20,7 @@ package org.semanticweb.HermiT.tableau;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -107,6 +108,8 @@ public final class Tableau implements Serializable {
     protected boolean m_aboxModelInconsistent;
     protected boolean m_aboxModelDeterministic;
     protected Map<Term,Node> m_aboxModelTermsToNodes;
+    /** the nodes other than those of individuals that are active and not blocked in the model of the ABox */
+    protected Set<Node> m_aboxModelCompleteNodes=new HashSet<>();
     /** the number of tuples of the binary extension table that belong to the model of the ABox */
     protected int m_aboxModelBinaryTuples;
     /** counts the models of the ABox built, so that what is read off one can be kept */
@@ -758,8 +761,20 @@ public final class Tableau implements Serializable {
         m_nonbacktrackableBranchingPoint=m_aboxModelLevel;
         m_aboxModelTermsToNodes=new HashMap<>(termsToNodes);
         m_aboxModelBinaryTuples=m_extensionManager.getBinaryExtensionTable().getNumberOfTuples();
+        m_aboxModelCompleteNodes=new HashSet<>();
+        for (Node node=m_firstTableauNode;node!=null;node=node.getNextTableauNode())
+            if (node.getNodeType()!=NodeType.NAMED_NODE && node.isActive() && !node.isBlocked())
+                m_aboxModelCompleteNodes.add(node);
         m_aboxModelNumber++;
         return true;
+    }
+    /**
+     * @param node a node of the model of the ABox other than that of an individual
+     * @return true if it was active and not blocked in the model of the ABox: its label there is that of
+     *         a model of the ontology, whatever the tests do to it later
+     */
+    public boolean isCompleteInABoxModel(Node node) {
+        return m_aboxModelCompleteNodes.contains(node);
     }
     /**
      * @return true if the dependency set contains a choice of the model of the ABox
