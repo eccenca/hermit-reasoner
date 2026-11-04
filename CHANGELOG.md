@@ -138,21 +138,14 @@ On 2,000 random ontologies with many property axioms, HermiT's property characte
 ### Fixed
 
 - Realisation gave individuals types that aren't entailed, and which varied between runs: an individual merged with another in the model because of a choice (e.g. `i14` is `i21` or `i9`, from `C12 SubClassOf {i21, i9}`, `C7 SubClassOf C12` and `i14 : C7`) got the other's types as known types (`i9 : C12`, `i9 : C7`), and which of the two depended on hash order. Such types are now only possible types, which realisation checks.
-
 - `getTypes(i, true)` could give `owl:Thing` as a direct type next to the individual's real direct types, depending on hash order: the search up the class hierarchy could reach `owl:Thing` before a type below it.
-
 - `getSameIndividuals` could miss individuals that are the same, depending on the order of the merges: merging two classes of same individuals updated the class of only one member (e.g. `i16` was the same as `i17` but not as `i2`, although `i17` is `i2`).
-
 - Realisation could miss types of an individual, also asserted ones, depending on hash order: the individuals that aren't instances of a class were passed on to its parents as possible instances in one set shared by the parents, and checking the first parent emptied it for the others (e.g. `i6 : C8` was lost when `i6` could be a `C3` in the first model and `C3`'s parent `C2` or `C7` was checked before `C8`).
-
 - `getSameIndividuals` could miss individuals that are the same: an individual was only tested against the one it was merged into in the first model, so two individuals merged into a third that is neither of them were never tested against each other (e.g. `i3` and `i8` merged into `i20`, with `i3 = i8` entailed). All individuals in the same node are now candidates; each test either finds two of them the same or separates them by the nodes of its model, so that `n` instances of an enumeration such as `{red, green, blue}` still take fewer than `2n` tests.
-
 - `getReasonerVersion()` gave 1.4.1.513, also in the releases after it; it now gives the numbers of the project's version, e.g. 1.4.6.519.
 
 ### Changed
 
 - The consistency check with many linked individuals is faster: after every disjunction, blocking was recomputed and existentials were searched for over the whole tableau. Now only the changed nodes and those depending on them are updated, and only nodes with existentials searched. 400 pizzas from the pizza ontology took 60 seconds (median of 6 runs; between 40 seconds and 16 minutes), now 32 (between 13 and 43). The time varies a lot between runs because the order of the search depends on hash codes.
-
 - Realisation (the types of all individuals) is about 10 times faster: the search for an individual's types collected all descendants of every type found so far for every class it went through. 40,000 individuals in a tree of 1,023 classes took 4.8 minutes, now 21 seconds.
-
 - The W3C OWL 2 test cases run on JDK 24 and later, which limit the total size of XML entities below that of the test cases' file: 357 tests that didn't run, all of which pass.
