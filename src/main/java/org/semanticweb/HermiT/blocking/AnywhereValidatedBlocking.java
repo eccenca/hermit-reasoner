@@ -19,10 +19,14 @@ package org.semanticweb.HermiT.blocking;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.semanticweb.HermiT.blocking.ValidatedSingleDirectBlockingChecker.ValidatedBlockingObject;
+import org.semanticweb.HermiT.model.AtomicConcept;
 import org.semanticweb.HermiT.model.AtomicRole;
 import org.semanticweb.HermiT.model.Concept;
 import org.semanticweb.HermiT.model.DLClause;
@@ -44,6 +48,10 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
     protected Node m_firstChangedNode;
     protected Node m_lastValidatedUnchangedNode;
     protected final boolean m_useSimpleCore;
+    /** The ID of the first node whose block was left out since the last validation of all blocks, or -1. */
+    protected int m_firstSkippedNodeID=-1;
+    /** The labels of possible blockers that violated the parent's constraints in the current search for a blocker. */
+    protected final Set<Set<AtomicConcept>> m_labelsViolatingParentConstraints=Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * @param directBlockingChecker directBlockingChecker
@@ -77,6 +85,7 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
     }
     @Override
     public void clear() {
+        m_firstSkippedNodeID=-1;
         m_currentBlockersCache.clear();
         m_firstChangedNode=null;
         m_directBlockingChecker.clear();
@@ -141,9 +150,36 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
         }
     }
     /**
-     * Validate blocks.
+     * Validate blocks. A block is validated again if the blocked node, its parent or its blocker changed since the
+     * last validation, or if the node has another blocker. A block can become invalid through other changes as
+     * well, for example when a sibling gets another blocker, since the parent's constraints are checked with the
+     * blocked children mirrored by their blockers. So when no invalid block is found but some blocks were left
+     * out, all blocks from the first one left out are validated before the model is accepted. Until
+     * 1.4.6.519-eccenca.13, every block from the first changed node on was validated every time: on large models
+     * with core blocking, almost all of the time went into blocks that hadn't changed.
      */
     public void validateBlocks() {
+        Node start=m_lastValidatedUnchangedNode==null ? m_tableau.getFirstTableauNode() : m_lastValidatedUnchangedNode;
+        validateBlocks(false);
+        if (m_firstChangedNode==null && m_firstSkippedNodeID>=0) {
+            int startID=Math.min(m_firstSkippedNodeID,start==null ? Integer.MAX_VALUE : start.getNodeID());
+            Node node=m_tableau.getFirstTableauNode();
+            while (node!=null && node.getNodeID()<startID)
+                node=node.getNextTableauNode();
+            if (node==null)
+                // the nodes left out are gone
+                m_firstSkippedNodeID=-1;
+            else {
+                m_lastValidatedUnchangedNode=node;
+                validateBlocks(true);
+            }
+        }
+    }
+    /**
+     * @param all true to validate all blocks from m_lastValidatedUnchangedNode on, without reusing earlier
+     *            results
+     */
+    protected void validateBlocks(boolean all) {
         // statistics for debugging:
         boolean debuggingMode=false;
         int checkedBlocks=0;
@@ -154,6 +190,16 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
             monitor.blockingValidationStarted();
 
         Node node;
+        if (all) {
+            m_firstSkippedNodeID=-1;
+            for (node=m_tableau.getFirstTableauNode();node!=null;node=node.getNextTableauNode()) {
+                if (node.isActive()) {
+                    ValidatedBlockingObject blockingObject=(ValidatedBlockingObject)node.getBlockingObject();
+                    blockingObject.setBlockViolatesParentConstraints(false);
+                    blockingObject.setHasAlreadyBeenChecked(false);
+                }
+            }
+        }
         node=m_lastValidatedUnchangedNode==null ? m_tableau.getFirstTableauNode() : m_lastValidatedUnchangedNode;
         Node firstValidatedNode=node;
         while (node!=null) {
@@ -169,7 +215,14 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
                 if (node.isBlocked()) { // && node.hasUnprocessedExistentials()
                     checkedBlocks++;
                     // check whether the block is a correct one
-                    if ((node.isDirectlyBlocked() && (m_directBlockingChecker.hasChangedSinceValidation(node) || m_directBlockingChecker.hasChangedSinceValidation(node.getParent()) || m_directBlockingChecker.hasChangedSinceValidation(node.getBlocker()))) || !node.getParent().isBlocked()) {
+                    boolean changed=node.isDirectlyBlocked() && needsValidation(node);
+                    boolean check=changed || !node.getParent().isBlocked();
+                    if (check && !changed && !all && node.isDirectlyBlocked()) {
+                        check=false;
+                        if (m_firstSkippedNodeID<0 || node.getNodeID()<m_firstSkippedNodeID)
+                            m_firstSkippedNodeID=node.getNodeID();
+                    }
+                    if (check) {
                         Node validBlocker=null;
                         Node currentBlocker=node.getBlocker();
                         if (node.isDirectlyBlocked() && currentBlocker!=null &&
@@ -178,8 +231,13 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
                                 validBlocker=currentBlocker;
                         }
                         if (validBlocker==null) {
+                            // The parent's constraints are checked with the node mirrored by the possible blocker.
+                            // If that depends only on the blocker's atomic concepts, a label that violates them does
+                            // so for every possible blocker with that label.
+                            boolean skipLabels=m_permanentBlockingValidator.dependsOnlyOnAtomicConceptsOfBlockers(node.getParent());
+                            m_labelsViolatingParentConstraints.clear();
                             for (Node possibleBlocker : m_currentBlockersCache.getPossibleBlockers(node)) {
-                                if (possibleBlocker!=currentBlocker) {
+                                if (possibleBlocker!=currentBlocker && !(skipLabels && m_labelsViolatingParentConstraints.contains(((ValidatedBlockingObject)possibleBlocker.getBlockingObject()).getFullAtomicConceptsLabel()))) {
                                     node.setBlocked(possibleBlocker,true);
                                     m_permanentBlockingValidator.blockerChanged(node); // invalidate cache
                                     if (m_additionalBlockingValidator!=null)
@@ -188,8 +246,11 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
                                         validBlocker=possibleBlocker;
                                         break;
                                     }
+                                    if (skipLabels && ((ValidatedBlockingObject)node.getBlockingObject()).blockViolatesParentConstraints())
+                                        m_labelsViolatingParentConstraints.add(((ValidatedBlockingObject)possibleBlocker.getBlockingObject()).getFullAtomicConceptsLabel());
                                 }
                             }
+                            m_labelsViolatingParentConstraints.clear();
                         }
                         if (validBlocker==null && node.hasUnprocessedExistentials()) {
                             invalidBlocks++;
@@ -211,6 +272,7 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
             if (node.isActive()) {
                 m_directBlockingChecker.setHasChangedSinceValidation(node,false);
                 ValidatedBlockingObject blockingObject=(ValidatedBlockingObject)node.getBlockingObject();
+                blockingObject.setValidatedBlocker(node.isDirectlyBlocked() ? node.getBlocker() : null);
                 blockingObject.setBlockViolatesParentConstraints(false);
                 blockingObject.setHasAlreadyBeenChecked(false);
             }
@@ -225,6 +287,17 @@ public class AnywhereValidatedBlocking implements BlockingStrategy {
             System.out.println("");
             System.out.println("Checked "+checkedBlocks+" blocked nodes of which "+invalidBlocks+" were invalid.");
         }
+    }
+    /**
+     * @param node a directly blocked node
+     * @return true if the node, its parent or its blocker changed since the last validation, or the node has
+     *         another blocker
+     */
+    protected boolean needsValidation(Node node) {
+        return ((ValidatedBlockingObject)node.getBlockingObject()).getValidatedBlocker()!=node.getBlocker() ||
+            m_directBlockingChecker.hasChangedSinceValidation(node) ||
+            m_directBlockingChecker.hasChangedSinceValidation(node.getParent()) ||
+            m_directBlockingChecker.hasChangedSinceValidation(node.getBlocker());
     }
     protected boolean isBlockValid(Node node) {
         if (m_permanentBlockingValidator.isBlockValid(node)) {

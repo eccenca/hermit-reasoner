@@ -137,6 +137,22 @@ public class BlockingValidator {
             return false;
         return satisfiesConstraintsForBlockedX(blocked);
     }
+    /**
+     * @param node a node that isn't blocked
+     * @return true if checking its constraints, with its blocked successors mirrored by their blockers, looks at the
+     *         blockers' atomic concepts only (and not at negated ones, as the at-least concepts of the node can)
+     */
+    public boolean dependsOnlyOnAtomicConceptsOfBlockers(Node node) {
+        m_binaryRetrieval1Bound.getBindingsBuffer()[1]=node;
+        m_binaryRetrieval1Bound.open();
+        Object[] tupleBuffer=m_binaryRetrieval1Bound.getTupleBuffer();
+        while (!m_binaryRetrieval1Bound.afterLast()) {
+            if (tupleBuffer[0] instanceof AtLeastConcept && !(((AtLeastConcept)tupleBuffer[0]).getToConcept() instanceof AtomicConcept))
+                return false;
+            m_binaryRetrieval1Bound.next();
+        }
+        return true;
+    }
     protected void resetChildFlags(Node parent) {
         m_ternaryRetrieval1Bound.getBindingsBuffer()[1]=parent;
         m_ternaryRetrieval1Bound.open();
@@ -470,10 +486,18 @@ public class BlockingValidator {
                 retrieval.getBindingsBuffer()[2]=nonblockedX;
                 yNodeIndex=1;
             }
+            int yIndex=toMatchIndexXtoY+toMatchIndexYtoX;
+            boolean lastY=yIndex==dlClauseInfo.m_yConstraints.length-1;
             retrieval.open();
             Object[] tupleBuffer=retrieval.getTupleBuffer();
             while (!retrieval.afterLast()) {
                 Node nodeY=(Node)tupleBuffer[yNodeIndex];
+                // the clause matters only if a blocked Y is matched (see checkDLClauseForNonblockedXAndMatchedNodes()):
+                // for the last Y, without a blocked one so far, the others need not be looked at
+                if (lastY && !isBlockedWithoutViolation(nodeY) && !containsBlockedY(dlClauseInfo.m_yNodes,yIndex)) {
+                    retrieval.next();
+                    continue;
+                }
                 if (yConstraint.isSatisfiedViaMirroringY(m_extensionManager,nonblockedX,nodeY)) {
                     dlClauseInfo.m_yNodes[toMatchIndexXtoY+toMatchIndexYtoX]=nodeY;
                     checkDLClauseForNonblockedXAnyZAndAnyY(dlClauseInfo,nonblockedX,toMatchIndexXtoY+xToYIncrement, toMatchIndexYtoX+yToXIncrement);
@@ -482,6 +506,15 @@ public class BlockingValidator {
                 retrieval.next();
             }
         }
+    }
+    protected static boolean isBlockedWithoutViolation(Node node) {
+        return node.isBlocked() && !((ValidatedBlockingObject)node.getBlockingObject()).blockViolatesParentConstraints();
+    }
+    protected static boolean containsBlockedY(Node[] yNodes,int length) {
+        for (int index=0;index<length;index++)
+            if (isBlockedWithoutViolation(yNodes[index]))
+                return true;
+        return false;
     }
     protected void checkDLClauseForNonblockedXAndMatchedNodes(DLClauseInfo dlClauseInfo,Node nonblockedX) {
         boolean containsAtLeastOneBlockedY=false;

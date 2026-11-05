@@ -198,12 +198,14 @@ public class ValidatedPairwiseDirectBlockingChecker implements DirectBlockingChe
         protected int m_blockingRelevantHashCode;
         public boolean m_blockViolatesParentConstraints=false;
         public boolean m_hasAlreadyBeenChecked=false;
+        protected Node m_validatedBlocker;
 
         public ValidatedPairwiseBlockingObject(Node node) {
             m_node=node;
         }
         @Override
         public void initialize() {
+            m_validatedBlocker=null;
             m_blockingRelevantLabel=null;
             m_blockingRelevantHashCode=0;
             m_fullAtomicConceptsLabel=null;
@@ -316,6 +318,14 @@ public class ValidatedPairwiseDirectBlockingChecker implements DirectBlockingChe
         @Override
         public void setHasAlreadyBeenChecked(boolean hasBeenChecked) {
             m_hasAlreadyBeenChecked=hasBeenChecked;
+        }
+        @Override
+        public Node getValidatedBlocker() {
+            return m_validatedBlocker;
+        }
+        @Override
+        public void setValidatedBlocker(Node blocker) {
+            m_validatedBlocker=blocker;
         }
         @Override
         public boolean hasAlreadyBeenChecked() {
