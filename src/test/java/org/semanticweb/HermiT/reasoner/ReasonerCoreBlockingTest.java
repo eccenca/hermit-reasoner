@@ -1,5 +1,8 @@
 package org.semanticweb.HermiT.reasoner;
 
+import java.util.Random;
+import java.util.stream.Collectors;
+
 import org.semanticweb.HermiT.Configuration;
 import org.semanticweb.HermiT.Configuration.BlockingSignatureCacheType;
 import org.semanticweb.HermiT.Configuration.BlockingStrategyType;
@@ -19,6 +22,94 @@ public class ReasonerCoreBlockingTest extends ReasonerTest {
         c.blockingSignatureCacheType = BlockingSignatureCacheType.NOT_CACHED;
         // c.tableauMonitorType=TableauMonitorType.DEBUGGER_HISTORY_ON;
         return c;
+    }
+
+    /**
+     * Many nodes with the same core label (transitive part-of with an inverse, part-of in definitions, and a dense,
+     * cyclic graph of existentials) make core blocking go through many validations, most of them leaving
+     * unchanged blocks out.
+     */
+    public void testManyValidations1() throws Exception {
+        assertHierarchyOfDefaultBlocking(partOfGraph(8,2,1));
+    }
+
+    public void testManyValidations2() throws Exception {
+        assertHierarchyOfDefaultBlocking(partOfGraph(12,2,1));
+    }
+
+    /**
+     * A parent with an at-least concept on a negated concept: whether a blocked child satisfies it depends on more
+     * than the atomic concepts of the child's blocker. From the random test corpus (r11_0721), where the types of
+     * the individuals didn't come out at all.
+     */
+    public void testNegatedAtLeastConcept() throws Exception {
+        String axioms="SubClassOf(:C0 ObjectMinCardinality(3 :q)) "
+                + "SubClassOf(:C2 :C5) "
+                + "SubClassOf(:C1 :C2) "
+                + "EquivalentClasses(:C3 ObjectUnionOf(ObjectOneOf(:i7 :i1 :i6) ObjectSomeValuesFrom(:r ObjectAllValuesFrom(:r :C1)))) "
+                + "EquivalentClasses(:C0 ObjectIntersectionOf(ObjectAllValuesFrom(:q :C4) :C3 ObjectSomeValuesFrom(:r ObjectMaxCardinality(1 :s)))) "
+                + "SubClassOf(:C2 ObjectMinCardinality(1 :r)) "
+                + "EquivalentClasses(:C6 ObjectSomeValuesFrom(:r :C3)) "
+                + "EquivalentClasses(:C2 ObjectAllValuesFrom(:p ObjectUnionOf(ObjectAllValuesFrom(:q :C4) :C3))) "
+                + "SubClassOf(:C0 ObjectComplementOf(:C1)) "
+                + "InverseObjectProperties(:p :q) "
+                + "ClassAssertion(ObjectUnionOf(ObjectOneOf(:i9 :i0 :i2) :C2 :C6) :i8) "
+                + "ClassAssertion(ObjectUnionOf(:C0 ObjectHasValue(:r :i3)) :i9) "
+                + "ClassAssertion(ObjectComplementOf(:C3) :i9) "
+                + "ObjectPropertyAssertion(:r :i6 :i3) "
+                + "ClassAssertion(ObjectOneOf(:i8 :i3) :i2)";
+        loadOntologyWithAxioms(axioms);
+        createReasoner(new Configuration(),null);
+        String expected=getTypesAsText();
+        for (BlockingStrategyType blockingStrategyType : new BlockingStrategyType[] { BlockingStrategyType.SIMPLE_CORE,BlockingStrategyType.COMPLEX_CORE }) {
+            Configuration c=getConfiguration();
+            c.blockingStrategyType=blockingStrategyType;
+            createReasoner(c,null);
+            assertEquals(blockingStrategyType.toString(),expected,getTypesAsText());
+        }
+    }
+
+    protected String getTypesAsText() {
+        return m_ontology.individualsInSignature().sorted()
+            .map(i -> i+" "+m_reasoner.getTypes(i,false).entities().sorted().map(Object::toString).collect(Collectors.joining(" ")))
+            .collect(Collectors.joining("\n"));
+    }
+
+    /**
+     * @param axioms axioms
+     * @throws Exception if the ontology can't be loaded
+     */
+    protected void assertHierarchyOfDefaultBlocking(String axioms) throws Exception {
+        loadOntologyWithAxioms(axioms);
+        createReasoner(new Configuration(),null);
+        String expected=getHierarchiesAsText();
+        for (BlockingStrategyType blockingStrategyType : new BlockingStrategyType[] { BlockingStrategyType.SIMPLE_CORE,BlockingStrategyType.COMPLEX_CORE }) {
+            Configuration c=getConfiguration();
+            c.blockingStrategyType=blockingStrategyType;
+            createReasoner(c,null);
+            assertEquals(blockingStrategyType.toString(),expected,getHierarchiesAsText());
+        }
+    }
+
+    /**
+     * @return classes C0 to Cn-1, each with three synapse and one part-of successor and a superclass, chosen at
+     *         random, and definitions D0 to Dd-1 of the form Ci and some part-of Cj
+     */
+    protected static String partOfGraph(int classes,int definitions,long seed) {
+        Random random=new Random(seed);
+        StringBuilder axioms=new StringBuilder();
+        axioms.append("TransitiveObjectProperty(:partOf) InverseObjectProperties(:partOf :hasPart) ");
+        axioms.append("SubObjectPropertyOf(:partOf :overlaps) SubObjectPropertyOf(:synapse :overlaps) ");
+        for (int i=0;i<classes;i++) {
+            for (int k=0;k<3;k++)
+                axioms.append("SubClassOf(:C"+i+" ObjectSomeValuesFrom(:synapse :C"+random.nextInt(classes)+")) ");
+            axioms.append("SubClassOf(:C"+i+" ObjectSomeValuesFrom(:partOf :C"+random.nextInt(classes)+")) ");
+            if (i>0)
+                axioms.append("SubClassOf(:C"+i+" :C"+random.nextInt(i)+") ");
+        }
+        for (int k=0;k<definitions;k++)
+            axioms.append("EquivalentClasses(:D"+k+" ObjectIntersectionOf(:C"+random.nextInt(classes)+" ObjectSomeValuesFrom(:partOf :C"+random.nextInt(classes)+"))) ");
+        return axioms.toString();
     }
 
     public void testExpansion() throws Exception {

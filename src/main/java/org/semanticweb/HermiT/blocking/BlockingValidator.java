@@ -59,11 +59,24 @@ public class BlockingValidator {
     protected final List<DLClauseInfo> m_dlClauseInfos;
     protected final Map<AtomicConcept,List<DLClauseInfo>> m_dlClauseInfosByXConcepts;
     protected final List<DLClauseInfo> m_dlClauseInfosWithoutXConcepts;
+    /**
+     * The DL clauses without X concepts by the roles that a Y has to have from X (or else to X): such a clause matters
+     * for a blocked node only if its parent can be the Y.
+     */
+    protected final Map<AtomicRole,List<DLClauseInfo>> m_dlClauseInfosWithoutXConceptsByRoleFromX;
+    protected final Map<AtomicRole,List<DLClauseInfo>> m_dlClauseInfosWithoutXConceptsByRoleToX;
+    protected final ExtensionTable.Retrieval m_ternaryRetrieval12Bound;
     protected final Map<AtLeastConcept,Node> inValidAtleastForBlockedParent=new HashMap<>();
     protected final Map<DLClauseInfo,Node> inValidClausesForBlockedParent=new HashMap<>();
     protected final Map<AtLeastConcept,Node> inValidAtleastForBlocker=new HashMap<>();
     protected final Map<DLClauseInfo,Node> inValidClausesForBlocker=new HashMap<>();
     protected static final boolean debuggingMode=false;
+    /**
+     * The blocked neighbours of the node whose constraints checkConstraintsForNonblockedX() checks, by the roles
+     * from the node to them and from them to the node.
+     */
+    protected final Map<AtomicRole,List<Node>> m_blockedNeighboursByRoleFrom=new HashMap<>();
+    protected final Map<AtomicRole,List<Node>> m_blockedNeighboursByRoleTo=new HashMap<>();
 
     /**
      * @param tableau tableau
@@ -76,6 +89,7 @@ public class BlockingValidator {
         m_ternaryRetrieval02Bound=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { true,false,true }, ExtensionTable.View.TOTAL);
         m_ternaryRetrieval1Bound=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { false,true,false }, ExtensionTable.View.TOTAL);
         m_ternaryRetrieval2Bound=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { false,false,true }, ExtensionTable.View.TOTAL);
+        m_ternaryRetrieval12Bound=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { false,true,true }, ExtensionTable.View.TOTAL);
         m_dlClauseInfos=new ArrayList<>();
         for (DLClause dlClause : dlClauses) {
             if (dlClause.isGeneralConceptInclusion()) {
@@ -86,9 +100,18 @@ public class BlockingValidator {
         }
         m_dlClauseInfosByXConcepts=new HashMap<>();
         m_dlClauseInfosWithoutXConcepts=new ArrayList<>();
+        m_dlClauseInfosWithoutXConceptsByRoleFromX=new HashMap<>();
+        m_dlClauseInfosWithoutXConceptsByRoleToX=new HashMap<>();
         for (DLClauseInfo dlClauseInfo : m_dlClauseInfos) {
-            if (dlClauseInfo.m_xConcepts.length==0)
+            if (dlClauseInfo.m_xConcepts.length==0) {
                 m_dlClauseInfosWithoutXConcepts.add(dlClauseInfo);
+                for (YConstraint yConstraint : dlClauseInfo.m_yConstraints) {
+                    if (yConstraint.m_x2yRoles.length!=0)
+                        m_dlClauseInfosWithoutXConceptsByRoleFromX.computeIfAbsent(yConstraint.m_x2yRoles[0],role -> new ArrayList<>()).add(dlClauseInfo);
+                    else
+                        m_dlClauseInfosWithoutXConceptsByRoleToX.computeIfAbsent(yConstraint.m_y2xRoles[0],role -> new ArrayList<>()).add(dlClauseInfo);
+                }
+            }
             else {
                 for (AtomicConcept xConcept : dlClauseInfo.m_xConcepts) {
                     List<DLClauseInfo> dlClauseInfosForXConcept=m_dlClauseInfosByXConcepts.get(xConcept);
@@ -108,6 +131,7 @@ public class BlockingValidator {
         m_ternaryRetrieval02Bound.clear();
         m_ternaryRetrieval1Bound.clear();
         m_ternaryRetrieval2Bound.clear();
+        m_ternaryRetrieval12Bound.clear();
         for (int index=m_dlClauseInfos.size()-1;index>=0;--index)
             m_dlClauseInfos.get(index).clear();
     }
@@ -136,6 +160,46 @@ public class BlockingValidator {
         if (((ValidatedBlockingObject)blocked.getBlockingObject()).blockViolatesParentConstraints())
             return false;
         return satisfiesConstraintsForBlockedX(blocked);
+    }
+    /**
+     * @param node a node that isn't blocked
+     * @return true if checking its constraints, with its blocked successors mirrored by their blockers, looks at the
+     *         blockers' atomic concepts only (and not at negated ones, as the at-least concepts of the node can)
+     */
+    public boolean dependsOnlyOnAtomicConceptsOfBlockers(Node node) {
+        m_binaryRetrieval1Bound.getBindingsBuffer()[1]=node;
+        m_binaryRetrieval1Bound.open();
+        Object[] tupleBuffer=m_binaryRetrieval1Bound.getTupleBuffer();
+        while (!m_binaryRetrieval1Bound.afterLast()) {
+            if (tupleBuffer[0] instanceof AtLeastConcept && !(((AtLeastConcept)tupleBuffer[0]).getToConcept() instanceof AtomicConcept))
+                return false;
+            m_binaryRetrieval1Bound.next();
+        }
+        return true;
+    }
+    protected void collectBlockedNeighbours(Node node) {
+        for (List<Node> nodes : m_blockedNeighboursByRoleFrom.values())
+            nodes.clear();
+        for (List<Node> nodes : m_blockedNeighboursByRoleTo.values())
+            nodes.clear();
+        m_ternaryRetrieval1Bound.getBindingsBuffer()[1]=node;
+        m_ternaryRetrieval1Bound.open();
+        Object[] tupleBuffer=m_ternaryRetrieval1Bound.getTupleBuffer();
+        while (!m_ternaryRetrieval1Bound.afterLast()) {
+            addIfBlocked(m_blockedNeighboursByRoleFrom,tupleBuffer[0],(Node)tupleBuffer[2]);
+            m_ternaryRetrieval1Bound.next();
+        }
+        m_ternaryRetrieval2Bound.getBindingsBuffer()[2]=node;
+        m_ternaryRetrieval2Bound.open();
+        tupleBuffer=m_ternaryRetrieval2Bound.getTupleBuffer();
+        while (!m_ternaryRetrieval2Bound.afterLast()) {
+            addIfBlocked(m_blockedNeighboursByRoleTo,tupleBuffer[0],(Node)tupleBuffer[1]);
+            m_ternaryRetrieval2Bound.next();
+        }
+    }
+    protected static void addIfBlocked(Map<AtomicRole,List<Node>> nodesByRole,Object role,Node node) {
+        if (role instanceof AtomicRole && node.isBlocked())
+            nodesByRole.computeIfAbsent((AtomicRole)role,r -> new ArrayList<>()).add(node);
     }
     protected void resetChildFlags(Node parent) {
         m_ternaryRetrieval1Bound.getBindingsBuffer()[1]=parent;
@@ -186,10 +250,27 @@ public class BlockingValidator {
             }
             m_binaryRetrieval1Bound.next();
         }
-        for (DLClauseInfo dlClauseInfo : m_dlClauseInfosWithoutXConcepts)
-            if (!satisfiesDLClauseForBlockedX(dlClauseInfo,blockedX))
-                return false;
-
+        // the DL clauses without X concepts that can match the parent of blockedX to a Y
+        Node blockedXParent=blockedX.getParent();
+        if (!satisfiesDLClausesForBlockedX(m_dlClauseInfosWithoutXConceptsByRoleFromX,blockedX,blockedX,blockedXParent))
+            return false;
+        return satisfiesDLClausesForBlockedX(m_dlClauseInfosWithoutXConceptsByRoleToX,blockedX,blockedXParent,blockedX);
+    }
+    protected boolean satisfiesDLClausesForBlockedX(Map<AtomicRole,List<DLClauseInfo>> dlClauseInfosByRole,Node blockedX,Node nodeFrom,Node nodeTo) {
+        if (dlClauseInfosByRole.isEmpty())
+            return true;
+        m_ternaryRetrieval12Bound.getBindingsBuffer()[1]=nodeFrom;
+        m_ternaryRetrieval12Bound.getBindingsBuffer()[2]=nodeTo;
+        m_ternaryRetrieval12Bound.open();
+        Object[] tupleBuffer=m_ternaryRetrieval12Bound.getTupleBuffer();
+        while (!m_ternaryRetrieval12Bound.afterLast()) {
+            List<DLClauseInfo> dlClauseInfos=dlClauseInfosByRole.get(tupleBuffer[0]);
+            if (dlClauseInfos!=null)
+                for (DLClauseInfo dlClauseInfo : dlClauseInfos)
+                    if (!satisfiesDLClauseForBlockedX(dlClauseInfo,blockedX))
+                        return false;
+            m_ternaryRetrieval12Bound.next();
+        }
         return true;
     }
     protected boolean isSatisfiedAtLeastForBlocked(AtLeastConcept atleast,Node blockedX, Node blocker,Node blockerParent) {
@@ -347,6 +428,7 @@ public class BlockingValidator {
     // These methods check the constraint satisfaction for the case when X is matched to a parent of a blocked node
 
     protected void checkConstraintsForNonblockedX(Node nonblockedX) {
+        collectBlockedNeighbours(nonblockedX);
         // check atleasts
         m_binaryRetrieval1Bound.getBindingsBuffer()[1]=nonblockedX;
         m_binaryRetrieval1Bound.open();
@@ -451,6 +533,22 @@ public class BlockingValidator {
             checkDLClauseForNonblockedXAndMatchedNodes(dlClauseInfo,nonblockedX);
         else {
             YConstraint yConstraint=dlClauseInfo.m_yConstraints[toMatchIndexXtoY+toMatchIndexYtoX];
+            int yIndex=toMatchIndexXtoY+toMatchIndexYtoX;
+            if (yIndex==dlClauseInfo.m_yConstraints.length-1 && !containsBlockedY(dlClauseInfo.m_yNodes,yIndex)) {
+                // The clause matters only if a blocked Y is matched (see checkDLClauseForNonblockedXAndMatchedNodes()):
+                // for the last Y, without a blocked one so far, only the blocked neighbours need to be looked at. Each
+                // of them can only invalidate its own block then, so their order doesn't matter.
+                List<Node> blockedNeighbours=yConstraint.m_x2yRoles.length!=0 ? m_blockedNeighboursByRoleFrom.get(dlClauseInfo.m_x2yRoles[toMatchIndexXtoY]) : m_blockedNeighboursByRoleTo.get(dlClauseInfo.m_y2xRoles[toMatchIndexYtoX]);
+                if (blockedNeighbours!=null)
+                for (Node nodeY : blockedNeighbours) {
+                    if (isBlockedWithoutViolation(nodeY) && yConstraint.isSatisfiedViaBlocker(m_extensionManager,nonblockedX,nodeY,yConstraint.m_x2yRoles.length!=0)) {
+                        dlClauseInfo.m_yNodes[yIndex]=nodeY;
+                        checkDLClauseForNonblockedXAndMatchedNodes(dlClauseInfo,nonblockedX);
+                        dlClauseInfo.m_yNodes[yIndex]=null;
+                    }
+                }
+                return;
+            }
             assert yConstraint.m_x2yRoles.length!=0 || yConstraint.m_y2xRoles.length!=0;
             int xToYIncrement=0;
             int yToXIncrement=0;
@@ -482,6 +580,15 @@ public class BlockingValidator {
                 retrieval.next();
             }
         }
+    }
+    protected static boolean isBlockedWithoutViolation(Node node) {
+        return node.isBlocked() && !((ValidatedBlockingObject)node.getBlockingObject()).blockViolatesParentConstraints();
+    }
+    protected static boolean containsBlockedY(Node[] yNodes,int length) {
+        for (int index=0;index<length;index++)
+            if (isBlockedWithoutViolation(yNodes[index]))
+                return true;
+        return false;
     }
     protected void checkDLClauseForNonblockedXAndMatchedNodes(DLClauseInfo dlClauseInfo,Node nonblockedX) {
         boolean containsAtLeastOneBlockedY=false;
@@ -847,6 +954,23 @@ public class BlockingValidator {
                     return false;
             for (AtomicConcept yConcept : m_yConcepts)
                 if (!extensionManager.containsAssertion(yConcept,nodeY))
+                    return false;
+            return true;
+        }
+        /**
+         * Like isSatisfiedViaMirroringY() for a blocked node Y that doesn't violate the constraints of node X, with
+         * the first role from X to Y (or, if there is none, from Y to X) known to hold.
+         */
+        public boolean isSatisfiedViaBlocker(ExtensionManager extensionManager,Node nodeX,Node nodeY,boolean x2yRoleKnown) {
+            for (int index=x2yRoleKnown ? 1 : 0;index<m_x2yRoles.length;index++)
+                if (!extensionManager.containsAssertion(m_x2yRoles[index],nodeX,nodeY))
+                    return false;
+            for (int index=x2yRoleKnown ? 0 : 1;index<m_y2xRoles.length;index++)
+                if (!extensionManager.containsAssertion(m_y2xRoles[index],nodeY,nodeX))
+                    return false;
+            Set<AtomicConcept> blockerLabel=((ValidatedBlockingObject)nodeY.getBlocker().getBlockingObject()).getFullAtomicConceptsLabel();
+            for (AtomicConcept yConcept : m_yConcepts)
+                if (!blockerLabel.contains(yConcept))
                     return false;
             return true;
         }

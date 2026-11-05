@@ -193,6 +193,7 @@ public class ValidatedSingleDirectBlockingChecker implements DirectBlockingCheck
         protected int m_blockingRelevantHashCode;
         protected boolean m_blockViolatesParentConstraints=false;
         protected boolean m_hasAlreadyBeenChecked=false;
+        protected Node m_validatedBlocker;
         
         /**
          * @param node node
@@ -202,6 +203,7 @@ public class ValidatedSingleDirectBlockingChecker implements DirectBlockingCheck
         }
         @Override
         public void initialize() {
+            m_validatedBlocker=null;
             m_blockingRelevantLabel=null;
             m_blockingRelevantHashCode=0;
             m_fullAtomicConceptsLabel=null;
@@ -314,6 +316,14 @@ public class ValidatedSingleDirectBlockingChecker implements DirectBlockingCheck
             m_hasAlreadyBeenChecked=hasBeenChecked;
         }
         @Override
+        public Node getValidatedBlocker() {
+            return m_validatedBlocker;
+        }
+        @Override
+        public void setValidatedBlocker(Node blocker) {
+            m_validatedBlocker=blocker;
+        }
+        @Override
         public boolean hasAlreadyBeenChecked() {
             return m_hasAlreadyBeenChecked;
         }
@@ -422,5 +432,13 @@ public class ValidatedSingleDirectBlockingChecker implements DirectBlockingCheck
          * @return true if block violates parent constraints
          */
         boolean blockViolatesParentConstraints();
+        /**
+         * @return the node's blocker at the last validation, or null if it wasn't directly blocked then
+         */
+        Node getValidatedBlocker();
+        /**
+         * @param blocker the node's blocker at this validation, or null if it isn't directly blocked
+         */
+        void setValidatedBlocker(Node blocker);
     }
 }
