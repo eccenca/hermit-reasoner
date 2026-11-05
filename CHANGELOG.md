@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- With core blocking (`BlockingStrategyType.SIMPLE_CORE` or `COMPLEX_CORE`), every validation of the blocks checked every block from the first changed node on, although almost all of them hadn't changed. A block is now validated again only if the node, its parent or its blocker changed, or the node has another blocker; before a model is accepted, all blocks from the first one left out are validated.
+- An invalid block tried every possible blocker, and every try checked the parent's constraints again. A possible blocker is now skipped if one with the same atomic concepts violated the parent's constraints, where these depend on the atomic concepts only.
+- Checking a parent's constraints went through all neighbours for every DL-clause, and checking a blocker through every DL-clause without X concepts. The parent's constraints are now checked only against the blocked neighbours, and a blocker only against the DL-clauses that can match the blocked node's parent.
+
+With core blocking, the classification of ore_ont_9944 of the ORE 2015 corpus (16,635 axioms; HermiT's default blocking doesn't finish it) takes 866 seconds instead of more than an hour, with the same hierarchy as Konclude. The 3,000 random and 2,000 property test ontologies give the same results; one random ontology takes 5.2 seconds instead of 2.7, as blocks that became invalid after they were last validated are now found before the model is accepted.
+
 ## [1.4.6.519-eccenca.13] 2026-11-03
 
 ### Changed
