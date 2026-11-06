@@ -29,12 +29,22 @@ Three system properties check the faster ways of this fork against slower ones, 
 - `org.semanticweb.HermiT.verifyABoxModel=true`: every test that starts from the model of the ABox is done from scratch too, and the results are compared.
 - `org.semanticweb.HermiT.verifyTypesIndex=true`: every lookup of the concepts an individual is a known or possible instance of is checked against a search of the whole hierarchy.
 
+## Blocking strategies
+
+HermiT's default blocking stops expanding a node when an earlier node has the same label. In some large ontologies with definitions like `A EquivalentTo B and (part_of some C)` over a transitive `part_of`, nearly every node gets a label of its own. One example is the Drosophila anatomy ontology behind `ore_ont_9944` and `ore_ont_11311` of the ORE 2015 corpus. The default blocking then hardly ever applies, and the model of a single test grows until memory runs out.
+
+Core blocking (`Configuration.blockingStrategyType` `SIMPLE_CORE` or `COMPLEX_CORE`) compares fewer concepts and validates each block afterwards. With the validation changes listed under Unreleased in the changelog, it classifies both ontologies (`ore_ont_9944`: about 15 minutes) with the same hierarchy as Konclude.
+
+Core blocking doesn't replace the default. On the other 301 ontologies of the ORE 2015 classification corpus, it gives the same results but takes about three times as long in all. 35 ontologies take more than twice as long, and 8 that the default blocking classifies in 5 to 256 seconds don't finish within 600. So the default stays. The recommendation:
+
+1. Make the blocking strategy a setting of eccenca-reasoner and of cmem-plugin-reason, to be chosen for ontologies on which the default blocking runs out of memory.
+2. Only if such ontologies are common in practice: fall back automatically. A test would start with the default blocking and be redone with core blocking once its model grows past a limit. On a 225-axiom extract of `ore_ont_9944`, one test needs 313,584 nodes with the default blocking and 380 with core blocking. Setting the limit needs measurements of how large models normally get.
+
 ## Known issues
 
-None known. On the random test ontologies (3,000 with nominals, and 2,000 with many property
-axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20
-seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which
-it rejects.
+- With the default blocking, HermiT runs out of memory on some large ontologies that core blocking classifies (see above).
+
+On the random test ontologies (3,000 with nominals, and 2,000 with many property axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20 seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which it rejects.
 
 ## License
 
