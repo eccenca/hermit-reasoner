@@ -45,7 +45,14 @@ On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't cl
 | `ore_ont_15846` | done, 554 s | done, 1,530 s | done, 1,222 s |
 | `ore_ont_7581` | done, 237 s | timeout | timeout (39,801 of 72,991 classes) |
 | `ore_ont_7246` | timeout, 70% done | timeout | timeout, under 1% done |
-| the other 8 | none finish | none finish | none finish |
+| `ore_ont_3215` | timeout (495 of 54,975 classes) | timeout (571) | timeout (1,284) |
+| `ore_ont_7914` | timeout (225 of 17,682 classes) | timeout (188) | timeout (188) |
+| `ore_ont_9724` | out of memory | timeout, no class classified | timeout, no class classified |
+| `ore_ont_9663` | out of memory | timeout (2 of 58,194 classes) | timeout, no class classified |
+| `ore_ont_14817` | timeout, no class classified | timeout (9 of 58,366 classes) | timeout, no class classified |
+| `ore_ont_4669` | out of memory | out of memory | out of memory |
+| `ore_ont_10621` | timeout (14,970 of 41,649 classes) | out of memory | out of memory |
+| `ore_ont_1194` | out of memory | out of memory | out of memory |
 
 Every hierarchy that was finished is the same as Konclude's.
 
