@@ -35,6 +35,20 @@ HermiT's default blocking stops expanding a node when an earlier node has the sa
 
 Core blocking (`Configuration.blockingStrategyType` `SIMPLE_CORE` or `COMPLEX_CORE`) compares fewer concepts and validates each block afterwards. With the validation changes listed under Unreleased in the changelog, it classifies both ontologies (`ore_ont_9944`: about 15 minutes) with the same hierarchy as Konclude.
 
+On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't classify within the corpus time limit, or that no reasoner classified, with 1 hour and 16 GB each:
+
+| ontology | default blocking | core, 1.4.6.519-eccenca.13 | core, with the validation changes |
+|---|---|---|---|
+| `ore_ont_9944` | out of memory | timeout | done, 895 s |
+| `ore_ont_11311` | out of memory | timeout | done, 627 s |
+| `ore_ont_11460` | done, 391 s | done, 629 s | done, 618 s |
+| `ore_ont_15846` | done, 554 s | done, 1,530 s | done, 1,222 s |
+| `ore_ont_7581` | done, 237 s | timeout | timeout (39,801 of 72,991 classes) |
+| `ore_ont_7246` | timeout, 70% done | timeout | timeout, under 1% done |
+| the other 8 | none finish | none finish | none finish |
+
+Every hierarchy that was finished is the same as Konclude's.
+
 Core blocking doesn't replace the default. On the other 301 ontologies of the ORE 2015 classification corpus, it gives the same results but takes about three times as long in all. 35 ontologies take more than twice as long, and 8 that the default blocking classifies in 5 to 256 seconds don't finish within 600. So the default stays. The recommendation:
 
 1. Make the blocking strategy a setting of eccenca-reasoner and of cmem-plugin-reason, to be chosen for ontologies on which the default blocking runs out of memory.
