@@ -51,10 +51,10 @@ On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't cl
 | `ore_ont_9663` | out of memory | timeout (2 of 58,194 classes) | timeout, no class classified |
 | `ore_ont_14817` | timeout, no class classified | timeout (9 of 58,366 classes) | timeout, no class classified |
 | `ore_ont_4669` | out of memory | out of memory | out of memory |
-| `ore_ont_10621` | timeout (14,970 of 41,649 classes) | out of memory | out of memory |
+| `ore_ont_10621` | timeout (14,970 of 41,649 classes, about 2.8 hours in all) | done, 1,081 s | done, 1,047 s |
 | `ore_ont_1194` | out of memory | out of memory | out of memory |
 
-Every hierarchy that was finished is the same as Konclude's.
+Every hierarchy that was finished is the same as Konclude's. For `ore_ont_10621`, the test tool first ran out of memory writing the hierarchy, as it wrote an axiom for every pair of its 33,434 unsatisfiable classes; its times are from a run with that fixed.
 
 Core blocking doesn't replace the default. On the other 301 ontologies of the ORE 2015 classification corpus, it gives the same results but takes about three times as long in all. 35 ontologies take more than twice as long, and 8 that the default blocking classifies in 5 to 256 seconds don't finish within 600. So the default stays. The recommendation:
 
