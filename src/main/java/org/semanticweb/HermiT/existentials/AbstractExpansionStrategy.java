@@ -92,6 +92,12 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      * most of the time of the consistency check.
      */
     protected Node[] m_firstNodeToExpandByBranchingPoint=new Node[16];
+    /**
+     * The node whose existentials the search is expanding, or null. Expanding an existential can push a
+     * branching point (individual reuse does); the search hasn't gone through the nodes from this one on
+     * then, so backtracking to the branching point has to search from it.
+     */
+    protected Node m_nodeBeingExpanded;
     protected boolean[] m_expandFromFirstNodeByBranchingPoint=new boolean[16];
     /** if true, every search checks that it doesn't miss a node with existentials to expand, which is slow */
     protected static final boolean VERIFY=Boolean.getBoolean("org.semanticweb.HermiT.verifyExistentials");
@@ -141,6 +147,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_blockingStrategy.clear();
         m_firstNodeToExpand=null;
         m_expandFromFirstNode=true;
+        m_nodeBeingExpanded=null;
         m_nodesWithExistentials.clear();
         m_nodesWithCurrentlySatisfiedExistentials.clear();
         m_processedExistentials.clear();
@@ -184,6 +191,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
             if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials()) {
+                m_nodeBeingExpanded=node;
                 m_nodesWithCurrentlySatisfiedExistentials.remove(node);
                 // The node's set of unprocessed existentials may be changed during operation, so make a local copy to loop over.
                 m_processedExistentials.clear();
@@ -228,6 +236,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
                     m_interruptFlag.checkInterrupt();
                 }
             }
+            m_nodeBeingExpanded=null;
             Node nextNode=m_nodesWithExistentials.higher(node);
             // an inactive node can only become active again by backtracking
             if (!node.isActive() || !node.hasUnprocessedExistentials())
@@ -345,7 +354,10 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
             m_firstNodeToExpandByBranchingPoint=Arrays.copyOf(m_firstNodeToExpandByBranchingPoint,newLength);
             m_expandFromFirstNodeByBranchingPoint=Arrays.copyOf(m_expandFromFirstNodeByBranchingPoint,newLength);
         }
-        m_firstNodeToExpandByBranchingPoint[level]=m_firstNodeToExpand;
+        Node firstNodeToExpand=m_firstNodeToExpand;
+        if (m_nodeBeingExpanded!=null && (firstNodeToExpand==null || m_nodeBeingExpanded.getNodeID()<firstNodeToExpand.getNodeID()))
+            firstNodeToExpand=m_nodeBeingExpanded;
+        m_firstNodeToExpandByBranchingPoint[level]=firstNodeToExpand;
         m_expandFromFirstNodeByBranchingPoint[level]=m_expandFromFirstNode;
     }
     @Override
