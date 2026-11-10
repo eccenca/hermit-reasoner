@@ -86,12 +86,27 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      */
     protected final TreeSet<Node> m_nodesWithCurrentlySatisfiedExistentials=new TreeSet<>(NodeOrder.INSTANCE);
     /**
+     * The nodes removed from m_nodesWithCurrentlySatisfiedExistentials, in order, and how many there were when
+     * each branching point was pushed: backtracking puts those removed since back, as their existentials can be
+     * currently satisfied again. Without this, a node whose existential was currently satisfied at a branching
+     * point and expanded after it was lost after backtracking, and a model could be found with the existential
+     * not satisfied.
+     */
+    protected final List<Node> m_removedNodesWithCurrentlySatisfiedExistentials=new ArrayList<>();
+    protected int[] m_removedNodesWithCurrentlySatisfiedExistentialsByBranchingPoint=new int[16];
+    /**
      * The first node to expand and whether to search from the first node, when each branching
      * point was pushed, for backtracking to it. Searching from the first node after backtracking
      * went through all nodes, after every backtracking: with 20,000 linked individuals, that took
      * most of the time of the consistency check.
      */
     protected Node[] m_firstNodeToExpandByBranchingPoint=new Node[16];
+    /**
+     * The node whose existentials the search is expanding, or null. Expanding an existential can push a
+     * branching point (individual reuse does); the search hasn't gone through the nodes from this one on
+     * then, so backtracking to the branching point has to search from it.
+     */
+    protected Node m_nodeBeingExpanded;
     protected boolean[] m_expandFromFirstNodeByBranchingPoint=new boolean[16];
     /** if true, every search checks that it doesn't miss a node with existentials to expand, which is slow */
     protected static final boolean VERIFY=Boolean.getBoolean("org.semanticweb.HermiT.verifyExistentials");
@@ -141,8 +156,10 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_blockingStrategy.clear();
         m_firstNodeToExpand=null;
         m_expandFromFirstNode=true;
+        m_nodeBeingExpanded=null;
         m_nodesWithExistentials.clear();
         m_nodesWithCurrentlySatisfiedExistentials.clear();
+        m_removedNodesWithCurrentlySatisfiedExistentials.clear();
         m_processedExistentials.clear();
         m_ternaryExtensionTableSearch01Bound.clear();
         m_ternaryExtensionTableSearch02Bound.clear();
@@ -167,8 +184,10 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         else {
             for (Iterator<Node> iterator=m_nodesWithCurrentlySatisfiedExistentials.iterator();iterator.hasNext();) {
                 Node satisfiedNode=iterator.next();
-                if (!satisfiedNode.isActive() || !satisfiedNode.hasUnprocessedExistentials())
+                if (!satisfiedNode.isActive() || !satisfiedNode.hasUnprocessedExistentials()) {
                     iterator.remove();
+                    m_removedNodesWithCurrentlySatisfiedExistentials.add(satisfiedNode);
+                }
                 else if (!satisfiedNode.isBlocked() && hasExistentialToExpand(satisfiedNode)) {
                     // the search goes through the nodes after it too
                     m_nodesWithExistentials.add(satisfiedNode);
@@ -184,7 +203,9 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
             if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials()) {
-                m_nodesWithCurrentlySatisfiedExistentials.remove(node);
+                m_nodeBeingExpanded=node;
+                if (m_nodesWithCurrentlySatisfiedExistentials.remove(node))
+                    m_removedNodesWithCurrentlySatisfiedExistentials.add(node);
                 // The node's set of unprocessed existentials may be changed during operation, so make a local copy to loop over.
                 m_processedExistentials.clear();
                 m_processedExistentials.addAll(node.getUnprocessedExistentials());
@@ -228,6 +249,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
                     m_interruptFlag.checkInterrupt();
                 }
             }
+            m_nodeBeingExpanded=null;
             Node nextNode=m_nodesWithExistentials.higher(node);
             // an inactive node can only become active again by backtracking
             if (!node.isActive() || !node.hasUnprocessedExistentials())
@@ -344,8 +366,13 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
             int newLength=Math.max(level+1,m_firstNodeToExpandByBranchingPoint.length*3/2);
             m_firstNodeToExpandByBranchingPoint=Arrays.copyOf(m_firstNodeToExpandByBranchingPoint,newLength);
             m_expandFromFirstNodeByBranchingPoint=Arrays.copyOf(m_expandFromFirstNodeByBranchingPoint,newLength);
+            m_removedNodesWithCurrentlySatisfiedExistentialsByBranchingPoint=Arrays.copyOf(m_removedNodesWithCurrentlySatisfiedExistentialsByBranchingPoint,newLength);
         }
-        m_firstNodeToExpandByBranchingPoint[level]=m_firstNodeToExpand;
+        m_removedNodesWithCurrentlySatisfiedExistentialsByBranchingPoint[level]=m_removedNodesWithCurrentlySatisfiedExistentials.size();
+        Node firstNodeToExpand=m_firstNodeToExpand;
+        if (m_nodeBeingExpanded!=null && (firstNodeToExpand==null || m_nodeBeingExpanded.getNodeID()<firstNodeToExpand.getNodeID()))
+            firstNodeToExpand=m_nodeBeingExpanded;
+        m_firstNodeToExpandByBranchingPoint[level]=firstNodeToExpand;
         m_expandFromFirstNodeByBranchingPoint[level]=m_expandFromFirstNode;
     }
     @Override
@@ -355,6 +382,9 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         int level=m_tableau.getCurrentBranchingPointLevel();
         m_firstNodeToExpand=m_firstNodeToExpandByBranchingPoint[level];
         m_expandFromFirstNode=m_expandFromFirstNodeByBranchingPoint[level];
+        // the nodes created after the branching point are destroyed after this, which removes them again
+        for (int index=m_removedNodesWithCurrentlySatisfiedExistentials.size()-1;index>=m_removedNodesWithCurrentlySatisfiedExistentialsByBranchingPoint[level];index--)
+            m_nodesWithCurrentlySatisfiedExistentials.add(m_removedNodesWithCurrentlySatisfiedExistentials.remove(index));
     }
     @Override
     public void modelFound() {
