@@ -238,6 +238,13 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
      * If the value is set to true, then HermiT will use the Quasi Ordering Classification method even for deterministic ontologies.
      */
     public boolean forceQuasiOrderClassification;
+    /**
+     * If true (the default) and the existential strategy is CREATION_ORDER, a consistency check, classification or
+     * realisation is repeated with individual reuse when one of its tests builds a large model of subtrees that are
+     * blocked only after they were expanded (see Tableau.m_largeModelLimit), or runs out of memory. If that happens
+     * with individual reuse too, it is repeated with creation order once more, without the check.
+     */
+    public boolean switchExistentialStrategyForLargeModels;
 
     /**Create configuration.*/
     public Configuration() {
@@ -259,6 +266,7 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
         throwInconsistentOntologyException=true;
         prepareReasonerInferences=null;
         forceQuasiOrderClassification=false;
+        switchExistentialStrategyForLargeModels=true;
     }
     protected void setIndividualReuseStrategyReuseAlways(Set<? extends AtomicConcept> concepts) {
         parameters.put("IndividualReuseStrategy.reuseAlways",concepts);

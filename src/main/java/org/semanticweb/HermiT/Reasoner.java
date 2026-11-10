@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.semanticweb.HermiT.Configuration.BlockingStrategyType;
+import org.semanticweb.HermiT.Configuration.ExistentialStrategyType;
 import org.semanticweb.HermiT.blocking.AncestorBlocking;
 import org.semanticweb.HermiT.blocking.AnywhereBlocking;
 import org.semanticweb.HermiT.blocking.AnywhereValidatedBlocking;
@@ -85,6 +86,7 @@ import org.semanticweb.HermiT.structural.OWLNormalization;
 import org.semanticweb.HermiT.structural.ObjectPropertyInclusionManager;
 import org.semanticweb.HermiT.structural.ReducedABoxOnlyClausification;
 import org.semanticweb.HermiT.tableau.InterruptFlag;
+import org.semanticweb.HermiT.tableau.LargeModelException;
 import org.semanticweb.HermiT.tableau.ReasoningTaskDescription;
 import org.semanticweb.HermiT.tableau.Tableau;
 import org.semanticweb.owlapi.formats.PrefixDocumentFormat;
@@ -168,6 +170,18 @@ public class Reasoner implements OWLReasoner {
     protected DLOntology m_dlOntology;
     protected Prefixes m_prefixes;
     protected Tableau m_tableau;
+    /** the configuration that the tableaux are created with: m_configuration, or a copy with another existential strategy */
+    protected Configuration m_tableauConfiguration;
+    /**
+     * 0 while the configured creation order strategy is used with the check for large models, 1 after switching to
+     * individual reuse, 2 after switching back, or if there is no switching (see
+     * Configuration.switchExistentialStrategyForLargeModels)
+     */
+    protected int m_largeModelFallback;
+    /** how many computations that switch the existential strategy are running (see withLargeModelFallback) */
+    protected int m_largeModelFallbackDepth;
+    /** the number of indirectly blocked tree nodes from which a test counts as large (see Tableau.m_largeModelLimit) */
+    protected static final int LARGE_MODEL_LIMIT=100000;
     protected Boolean m_isConsistent;
     protected Hierarchy<AtomicConcept> m_atomicConceptHierarchy;
     protected Hierarchy<Role> m_objectRoleHierarchy;
@@ -227,8 +241,61 @@ public class Reasoner implements OWLReasoner {
         m_dlOntology=(DLOntology)result[1];
         // Load the DLOntology
         createPrefixes();
-        m_tableau=createTableau(m_interruptFlag,m_configuration,m_dlOntology,null,m_prefixes);
+        m_tableauConfiguration=m_configuration;
+        m_largeModelFallback=m_configuration.switchExistentialStrategyForLargeModels && m_configuration.existentialStrategyType==ExistentialStrategyType.CREATION_ORDER ? 0 : 2;
+        m_tableau=createTableau(m_interruptFlag,m_tableauConfiguration,m_dlOntology,null,m_prefixes);
         m_instanceManager=null;
+    }
+    /**
+     * Runs a computation that may build large models (a consistency check, classification or realisation), and
+     * repeats it with individual reuse if a test builds a large model of subtrees that are blocked only after they
+     * were expanded, or runs out of memory; if that happens with individual reuse too, it is repeated with creation
+     * order once more, without the check (see Configuration.switchExistentialStrategyForLargeModels). The results
+     * computed before stay, as both strategies give the same ones. A computation within another one leaves the
+     * switching to the outer one, which repeats itself as a whole.
+     *
+     * @param computation computation
+     */
+    protected void withLargeModelFallback(Runnable computation) {
+        if (m_largeModelFallbackDepth>0 || m_largeModelFallback==2) {
+            computation.run();
+            return;
+        }
+        m_largeModelFallbackDepth++;
+        try {
+            while (true) {
+                m_tableau.setLargeModelLimit(m_largeModelFallback==2 ? 0 : LARGE_MODEL_LIMIT);
+                try {
+                    computation.run();
+                    return;
+                }
+                catch (LargeModelException e) {
+                    switchExistentialStrategy(e.getMessage());
+                }
+                catch (OutOfMemoryError e) {
+                    if (m_largeModelFallback==2)
+                        throw e;
+                    // the tableau is dropped, which frees its memory
+                    switchExistentialStrategy("Out of memory.");
+                }
+            }
+        }
+        finally {
+            m_largeModelFallbackDepth--;
+            if (m_tableau!=null)
+                m_tableau.setLargeModelLimit(0);
+        }
+    }
+    protected void switchExistentialStrategy(String reason) {
+        m_largeModelFallback++;
+        m_tableau=null;
+        m_instanceManager=null;
+        m_tableauConfiguration=m_configuration.clone();
+        if (m_largeModelFallback==1)
+            m_tableauConfiguration.existentialStrategyType=ExistentialStrategyType.INDIVIDUAL_REUSE;
+        if (m_configuration.warningMonitor!=null)
+            m_configuration.warningMonitor.warning(reason+" Repeating the computation with the existential strategy "+m_tableauConfiguration.existentialStrategyType+(m_largeModelFallback==2 ? ", without checking for large models." : "."));
+        m_tableau=createTableau(m_interruptFlag,m_tableauConfiguration,m_dlOntology,null,m_prefixes);
     }
     protected void createPrefixes() {
         m_prefixes=new Prefixes();
@@ -822,7 +889,7 @@ public class Reasoner implements OWLReasoner {
     public boolean isConsistent() {
         flushChangesIfRequired();
         if (m_isConsistent==null)
-            m_isConsistent=Boolean.valueOf(getTableau().isSatisfiable(true,true,null,null,null,null,null,ReasoningTaskDescription.isABoxSatisfiable()));
+            withLargeModelFallback(() -> m_isConsistent=Boolean.valueOf(getTableau().isSatisfiable(true,true,null,null,null,null,null,ReasoningTaskDescription.isABoxSatisfiable())));
         return m_isConsistent.booleanValue();
     }
     @Override
@@ -852,6 +919,9 @@ public class Reasoner implements OWLReasoner {
      * Classify classes.
      */
     public void classifyClasses() {
+        withLargeModelFallback(this::classifyClassesOnce);
+    }
+    protected void classifyClassesOnce() {
         checkPreConditions();
         if (m_atomicConceptHierarchy==null) {
             Set<AtomicConcept> relevantAtomicConcepts=new HashSet<>();
@@ -1164,6 +1234,9 @@ public class Reasoner implements OWLReasoner {
      * Classify object Properties.
      */
     public void classifyObjectProperties() {
+        withLargeModelFallback(this::classifyObjectPropertiesOnce);
+    }
+    protected void classifyObjectPropertiesOnce() {
         checkPreConditions();
         if (m_objectRoleHierarchy==null) {
             Set<Role> relevantObjectRoles=new HashSet<>();
@@ -1712,6 +1785,9 @@ public class Reasoner implements OWLReasoner {
      * Classify data properties.
      */
     public void classifyDataProperties() {
+        withLargeModelFallback(this::classifyDataPropertiesOnce);
+    }
+    protected void classifyDataPropertiesOnce() {
         checkPreConditions();
         if (m_dataRoleHierarchy==null) {
             Set<AtomicRole> relevantDataRoles=new HashSet<>();
@@ -1982,6 +2058,9 @@ public class Reasoner implements OWLReasoner {
     // Individual inferences
 
     protected void realise() {
+        withLargeModelFallback(this::realiseOnce);
+    }
+    protected void realiseOnce() {
         checkPreConditions();
         if (!m_dlOntology.getAllIndividuals().isEmpty()) {
             classifyClasses();
@@ -1993,6 +2072,9 @@ public class Reasoner implements OWLReasoner {
      * Realise object properties.
      */
     public void realiseObjectProperties() {
+        withLargeModelFallback(this::realiseObjectPropertiesOnce);
+    }
+    protected void realiseObjectPropertiesOnce() {
         checkPreConditions();
         if (!m_dlOntology.getAllIndividuals().isEmpty()) {
             classifyObjectProperties();
@@ -2370,7 +2452,7 @@ public class Reasoner implements OWLReasoner {
             return m_tableau;
         }
         else
-            return createTableau(m_interruptFlag,m_configuration,m_dlOntology,deltaDLOntology,m_prefixes);
+            return createTableau(m_interruptFlag,m_tableauConfiguration,m_dlOntology,deltaDLOntology,m_prefixes);
     }
     protected static final String READING_OFF_TEMPLATE_IRI="internal:individual-template";
     /**

@@ -116,6 +116,19 @@ public final class Tableau implements Serializable {
      * the test can't backtrack to it, and it is done from scratch instead.
      */
     protected int m_aboxModelLevel=-1;
+    /**
+     * A test throws a LargeModelException once this many of its tree nodes are indirectly blocked, 0 for no limit.
+     * With the creation order strategy, a node can be expanded before its label is complete, and be blocked only
+     * when the concepts from its children complete it: its subtree stays in the model. In the 9,000 classes of the
+     * Drosophila anatomy ontology (ore_ont_9944 of the ORE 2015 corpus), with part-of transitive and many inverse
+     * properties, every test did this level after level until 16 GB were used up; in the ORE 2015 classification
+     * corpus, the test ontologies and the benchmarks, the tests that end have at most 13,366 such nodes.
+     */
+    protected int m_largeModelLimit;
+    /** the tree nodes created since the start of the current test, for checking m_largeModelLimit */
+    protected int m_treeNodesCreatedInTest;
+    /** the number of tree nodes created between two checks of m_largeModelLimit */
+    public static final int LARGE_MODEL_CHECK_INTERVAL=20000;
     protected boolean m_aboxModelInconsistent;
     protected boolean m_aboxModelDeterministic;
     protected Map<Term,Node> m_aboxModelTermsToNodes;
@@ -492,6 +505,7 @@ public final class Tableau implements Serializable {
      * @return true if satisfiable
      */
     public boolean isSatisfiable(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals,ReasoningTaskDescription reasoningTaskDescription) {
+        m_treeNodesCreatedInTest=0;
         if (m_tableauMonitor!=null)
             m_tableauMonitor.isSatisfiableStarted(reasoningTaskDescription);
         if (canBuildABoxModelAvoiding(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency)) {
@@ -1322,7 +1336,25 @@ public final class Tableau implements Serializable {
      * @return the created node
      */
     public Node createNewTreeNode(DependencySet dependencySet,Node parent) {
-        return createNewNodeRaw(dependencySet,parent,NodeType.TREE_NODE,parent.getTreeDepth()+1);
+        Node node=createNewNodeRaw(dependencySet,parent,NodeType.TREE_NODE,parent.getTreeDepth()+1);
+        if (m_largeModelLimit>0 && ++m_treeNodesCreatedInTest%LARGE_MODEL_CHECK_INTERVAL==0)
+            checkLargeModel();
+        return node;
+    }
+    /**
+     * @param largeModelLimit the number of indirectly blocked tree nodes from which a test throws a
+     *            LargeModelException, or 0 for no limit
+     */
+    public void setLargeModelLimit(int largeModelLimit) {
+        m_largeModelLimit=largeModelLimit;
+    }
+    protected void checkLargeModel() {
+        int indirectlyBlocked=0;
+        for (Node node=m_firstTableauNode;node!=null;node=node.getNextTableauNode())
+            if (node.isActive() && node.getNodeType()==NodeType.TREE_NODE && node.isBlocked() && !node.isDirectlyBlocked())
+                indirectlyBlocked++;
+        if (indirectlyBlocked>=m_largeModelLimit)
+            throw new LargeModelException("The model of a test has "+indirectlyBlocked+" indirectly blocked tree nodes.");
     }
     /**
      * Create a new concrete node for datatypes.
