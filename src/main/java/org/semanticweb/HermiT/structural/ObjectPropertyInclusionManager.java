@@ -44,6 +44,8 @@ import rationals.Transition;
 public class ObjectPropertyInclusionManager {
     private static final String COULD_NOT_CREATE_AUTOMATON = "Could not create automaton";
     protected final Map<OWLObjectPropertyExpression,Automaton> m_automataByProperty;
+    /** the properties whose automaton is being built from the inverse's, so that the inverse's doesn't wait for theirs */
+    protected final Set<OWLObjectPropertyExpression> m_propertiesBuiltFromTheInverse=new HashSet<>();
 
     /**
      * @param axioms axioms
@@ -461,6 +463,14 @@ public class ObjectPropertyInclusionManager {
         }
         else {
             Automaton biggerPropertyAutomaton=individualAutomata.get(propertyToBuildAutomatonFor);
+            if (biggerPropertyAutomaton==null && inversedPropertyDependencyGraph.getSuccessors(propertyToBuildAutomatonFor).isEmpty() && m_propertiesBuiltFromTheInverse.add(propertyToBuildAutomatonFor)) {
+                // only the inverse has sub-properties: the automaton is the mirrored copy of the inverse's, with those
+                Automaton inversePropertyAutomaton=buildCompleteAutomataForProperties(propertyToBuildAutomatonFor.getInverseProperty(),inversePropertiesMap,individualAutomata,completeAutomata,inversedPropertyDependencyGraph,symmetricObjectProperties,transitiveProperties);
+                m_propertiesBuiltFromTheInverse.remove(propertyToBuildAutomatonFor);
+                if (!completeAutomata.containsKey(propertyToBuildAutomatonFor))
+                    completeAutomata.put(propertyToBuildAutomatonFor,getMirroredCopy(inversePropertyAutomaton));
+                return completeAutomata.get(propertyToBuildAutomatonFor);
+            }
             if (biggerPropertyAutomaton==null) {
                 biggerPropertyAutomaton=new Automaton();
                 State initialState=biggerPropertyAutomaton.addState(true,false);
