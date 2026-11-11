@@ -42,6 +42,8 @@ import org.semanticweb.HermiT.model.Variable;
  */
 public final class HyperresolutionManager implements Serializable {
     private static final long serialVersionUID=-4880817508962130189L;
+    /** A concept gets guards if it is the delta atom of at least this many clauses. */
+    protected static final int CONCEPT_GUARD_THRESHOLD=Integer.getInteger("org.semanticweb.HermiT.conceptGuardThreshold",16).intValue();
 
     protected final ExtensionManager m_extensionManager;
     protected final ExtensionTable.Retrieval[] m_deltaOldRetrievals;
@@ -50,6 +52,11 @@ public final class HyperresolutionManager implements Serializable {
     protected final Map<AtomicRole,CompiledDLClauseInfo> m_atomicRoleTupleConsumersUnguarded;
     protected final Map<AtomicRole,Map<AtomicConcept,CompiledDLClauseInfo>> m_atomicRoleTupleConsumersByGuardConcept1;
     protected final Map<AtomicRole,Map<AtomicConcept,CompiledDLClauseInfo>> m_atomicRoleTupleConsumersByGuardConcept2;
+    protected final Map<AtomicConcept,ConceptGuards> m_conceptGuards;
+    protected final ExtensionTable.Retrieval m_guardBinaryTableRetrieval;
+    protected final ExtensionTable.Retrieval m_guardSuccessorsRetrieval;
+    protected final ExtensionTable.Retrieval m_guardPredecessorsRetrieval;
+    protected int m_guardedApplicationStamp;
     protected final Object[][] m_buffersToClear;
     protected final UnionDependencySet[] m_unionDependencySetsToClear;
     protected final Object[] m_valuesBuffer;
@@ -66,6 +73,7 @@ public final class HyperresolutionManager implements Serializable {
         m_atomicRoleTupleConsumersUnguarded=new HashMap<>();
         m_atomicRoleTupleConsumersByGuardConcept1=new HashMap<>();
         m_atomicRoleTupleConsumersByGuardConcept2=new HashMap<>();
+        m_conceptGuards=new HashMap<>();
         // Index DL clauses by body
         Map<DLClauseBodyKey,List<DLClause>> dlClausesByBody=new HashMap<>();
         for (DLClause dlClause : dlClauses) {
@@ -105,6 +113,7 @@ public final class HyperresolutionManager implements Serializable {
                     DLClauseEvaluator evaluator=new DLClauseEvaluator(tableau,swappedDLClause,entry.getValue(),firstTableRetrieval,bufferSupply,valuesBufferManager,groundDisjunctionHeaderManager,unionDependencySetsBySize);
                     CompiledDLClauseInfo normalTupleConsumer=new CompiledDLClauseInfo(evaluator,m_tupleConsumersByDeltaPredicate.get(deltaDLPredicate));
                     m_tupleConsumersByDeltaPredicate.put(deltaDLPredicate,normalTupleConsumer);
+                    addConceptGuard(swappedDLClause,evaluator);
                     if (deltaDLPredicate instanceof AtomicRole && deltaAtom.getArgument(0) instanceof Variable && deltaAtom.getArgument(1) instanceof Variable) {
                         AtomicRole deltaAtomicRole=(AtomicRole)deltaDLPredicate;
                         getAtomicRoleClauseGuards(swappedDLClause,guardingAtomicConceptAtoms1,guardingAtomicConceptAtoms2);
@@ -144,6 +153,10 @@ public final class HyperresolutionManager implements Serializable {
         m_deltaOldRetrievals=new ExtensionTable.Retrieval[retrievalsByArity.size()];
         retrievalsByArity.values().toArray(m_deltaOldRetrievals);
         m_binaryTableRetrieval=m_extensionManager.getExtensionTable(2).createRetrieval(new boolean[] { false,true },ExtensionTable.View.EXTENSION_THIS);
+        m_guardBinaryTableRetrieval=m_extensionManager.getExtensionTable(2).createRetrieval(new boolean[] { false,true },ExtensionTable.View.EXTENSION_THIS);
+        m_guardSuccessorsRetrieval=m_extensionManager.getExtensionTable(3).createRetrieval(new boolean[] { false,true,false },ExtensionTable.View.EXTENSION_THIS);
+        m_guardPredecessorsRetrieval=m_extensionManager.getExtensionTable(3).createRetrieval(new boolean[] { false,false,true },ExtensionTable.View.EXTENSION_THIS);
+        m_conceptGuards.values().removeIf(guards -> guards.m_numberOfClauses<CONCEPT_GUARD_THRESHOLD);
         m_buffersToClear=bufferSupply.getAllBuffers();
         m_unionDependencySetsToClear=new UnionDependencySet[unionDependencySetsBySize.size()];
         unionDependencySetsBySize.values().toArray(m_unionDependencySetsToClear);
@@ -178,6 +191,9 @@ public final class HyperresolutionManager implements Serializable {
         for (int retrievalIndex=m_deltaOldRetrievals.length-1;retrievalIndex>=0;--retrievalIndex)
             m_deltaOldRetrievals[retrievalIndex].clear();
         m_binaryTableRetrieval.clear();
+        m_guardBinaryTableRetrieval.clear();
+        m_guardSuccessorsRetrieval.clear();
+        m_guardPredecessorsRetrieval.clear();
         for (int bufferIndex=m_buffersToClear.length-1;bufferIndex>=0;--bufferIndex) {
             Object[] buffer=m_buffersToClear[bufferIndex];
             for (int index=buffer.length-1;index>=0;--index)
@@ -190,6 +206,101 @@ public final class HyperresolutionManager implements Serializable {
         }
         for (int variableIndex=0;variableIndex<m_maxNumberOfVariables;variableIndex++)
             m_valuesBuffer[variableIndex]=null;
+    }
+    /**
+     * Files a clause whose delta atom is A(x) under a second concept atom of its body: B(x), or C(y) with a role
+     * atom between x and y. The clause can only match where that atom is in the extension.
+     */
+    protected void addConceptGuard(DLClause swappedDLClause,DLClauseEvaluator evaluator) {
+        Atom deltaAtom=swappedDLClause.getBodyAtom(0);
+        if (!(deltaAtom.getDLPredicate() instanceof AtomicConcept) || !(deltaAtom.getArgument(0) instanceof Variable))
+            return;
+        Variable x=deltaAtom.getArgumentVariable(0);
+        ConceptGuards guards=m_conceptGuards.get(deltaAtom.getDLPredicate());
+        if (guards==null) {
+            guards=new ConceptGuards();
+            m_conceptGuards.put((AtomicConcept)deltaAtom.getDLPredicate(),guards);
+        }
+        guards.m_numberOfClauses++;
+        for (int atomIndex=1;atomIndex<swappedDLClause.getBodyLength();atomIndex++) {
+            Atom atom=swappedDLClause.getBodyAtom(atomIndex);
+            if (atom.getDLPredicate() instanceof AtomicConcept && x.equals(atom.getArgument(0))) {
+                AtomicConcept guardConcept=(AtomicConcept)atom.getDLPredicate();
+                guards.m_bySameNodeConcept.put(guardConcept,new CompiledDLClauseInfo(evaluator,guards.m_bySameNodeConcept.get(guardConcept)));
+                return;
+            }
+        }
+        for (int roleAtomIndex=1;roleAtomIndex<swappedDLClause.getBodyLength();roleAtomIndex++) {
+            Atom roleAtom=swappedDLClause.getBodyAtom(roleAtomIndex);
+            if (roleAtom.getDLPredicate() instanceof AtomicRole && roleAtom.getArgument(0) instanceof Variable && roleAtom.getArgument(1) instanceof Variable && !roleAtom.getArgument(0).equals(roleAtom.getArgument(1))) {
+                boolean xIsFirst=x.equals(roleAtom.getArgument(0));
+                if (!xIsFirst && !x.equals(roleAtom.getArgument(1)))
+                    continue;
+                Object y=xIsFirst ? roleAtom.getArgument(1) : roleAtom.getArgument(0);
+                for (int atomIndex=1;atomIndex<swappedDLClause.getBodyLength();atomIndex++) {
+                    Atom atom=swappedDLClause.getBodyAtom(atomIndex);
+                    if (atom.getDLPredicate() instanceof AtomicConcept && y.equals(atom.getArgument(0))) {
+                        Map<AtomicRole,Map<AtomicConcept,CompiledDLClauseInfo>> byRole=xIsFirst ? guards.m_bySuccessorConcept : guards.m_byPredecessorConcept;
+                        Map<AtomicConcept,CompiledDLClauseInfo> byConcept=byRole.get(roleAtom.getDLPredicate());
+                        if (byConcept==null) {
+                            byConcept=new HashMap<>();
+                            byRole.put((AtomicRole)roleAtom.getDLPredicate(),byConcept);
+                        }
+                        AtomicConcept guardConcept=(AtomicConcept)atom.getDLPredicate();
+                        byConcept.put(guardConcept,new CompiledDLClauseInfo(evaluator,byConcept.get(guardConcept)));
+                        return;
+                    }
+                }
+            }
+        }
+        guards.m_unguarded=new CompiledDLClauseInfo(evaluator,guards.m_unguarded);
+    }
+    protected void applyConceptGuards(ConceptGuards guards,Node node) {
+        m_guardedApplicationStamp++;
+        applyOnce(guards.m_unguarded);
+        if (!guards.m_bySameNodeConcept.isEmpty() && !m_extensionManager.containsClash()) {
+            m_binaryTableRetrieval.getBindingsBuffer()[1]=node;
+            m_binaryTableRetrieval.open();
+            Object[] binaryTableTupleBuffer=m_binaryTableRetrieval.getTupleBuffer();
+            while (!m_binaryTableRetrieval.afterLast() && !m_extensionManager.containsClash()) {
+                if (binaryTableTupleBuffer[0] instanceof AtomicConcept)
+                    applyOnce(guards.m_bySameNodeConcept.get(binaryTableTupleBuffer[0]));
+                m_binaryTableRetrieval.next();
+            }
+        }
+        applyNeighbourConceptGuards(m_guardSuccessorsRetrieval,1,node,guards.m_bySuccessorConcept);
+        applyNeighbourConceptGuards(m_guardPredecessorsRetrieval,2,node,guards.m_byPredecessorConcept);
+    }
+    protected void applyNeighbourConceptGuards(ExtensionTable.Retrieval neighboursRetrieval,int nodePosition,Node node,Map<AtomicRole,Map<AtomicConcept,CompiledDLClauseInfo>> byRole) {
+        if (byRole.isEmpty())
+            return;
+        neighboursRetrieval.getBindingsBuffer()[nodePosition]=node;
+        neighboursRetrieval.open();
+        Object[] ternaryTableTupleBuffer=neighboursRetrieval.getTupleBuffer();
+        while (!neighboursRetrieval.afterLast() && !m_extensionManager.containsClash()) {
+            Map<AtomicConcept,CompiledDLClauseInfo> byConcept=byRole.get(ternaryTableTupleBuffer[0]);
+            if (byConcept!=null) {
+                m_guardBinaryTableRetrieval.getBindingsBuffer()[1]=ternaryTableTupleBuffer[3-nodePosition];
+                m_guardBinaryTableRetrieval.open();
+                Object[] binaryTableTupleBuffer=m_guardBinaryTableRetrieval.getTupleBuffer();
+                while (!m_guardBinaryTableRetrieval.afterLast() && !m_extensionManager.containsClash()) {
+                    if (binaryTableTupleBuffer[0] instanceof AtomicConcept)
+                        applyOnce(byConcept.get(binaryTableTupleBuffer[0]));
+                    m_guardBinaryTableRetrieval.next();
+                }
+            }
+            neighboursRetrieval.next();
+        }
+    }
+    /** Evaluates the clauses of the list that weren't evaluated for the current tuple yet: several neighbours can lead to the same clause. */
+    protected void applyOnce(CompiledDLClauseInfo compiledDLClauseInfo) {
+        while (compiledDLClauseInfo!=null && !m_extensionManager.containsClash()) {
+            if (compiledDLClauseInfo.m_guardedApplicationStamp!=m_guardedApplicationStamp) {
+                compiledDLClauseInfo.m_guardedApplicationStamp=m_guardedApplicationStamp;
+                compiledDLClauseInfo.m_evaluator.evaluate();
+            }
+            compiledDLClauseInfo=compiledDLClauseInfo.m_next;
+        }
     }
     /**
      * Apply dl clause.
@@ -251,6 +362,13 @@ public final class HyperresolutionManager implements Serializable {
                         }
                     }
                 }
+                if (applyUnoptimized && unoptimizedCompiledDLClauseInfo!=null && deltaOldTupleBuffer.length==2 && !m_conceptGuards.isEmpty()) {
+                    ConceptGuards guards=m_conceptGuards.get(deltaOldPredicate);
+                    if (guards!=null) {
+                        applyUnoptimized=false;
+                        applyConceptGuards(guards,(Node)deltaOldTupleBuffer[1]);
+                    }
+                }
                 if (applyUnoptimized) {
                     while (unoptimizedCompiledDLClauseInfo!=null && !m_extensionManager.containsClash()) {
                         unoptimizedCompiledDLClauseInfo.m_evaluator.evaluate();
@@ -262,10 +380,20 @@ public final class HyperresolutionManager implements Serializable {
         }
     }
 
+    /** The clauses with one concept as the delta atom, by a second atom that each of them needs. */
+    protected static final class ConceptGuards {
+        protected CompiledDLClauseInfo m_unguarded;
+        protected int m_numberOfClauses;
+        protected final Map<AtomicConcept,CompiledDLClauseInfo> m_bySameNodeConcept=new HashMap<>();
+        protected final Map<AtomicRole,Map<AtomicConcept,CompiledDLClauseInfo>> m_bySuccessorConcept=new HashMap<>();
+        protected final Map<AtomicRole,Map<AtomicConcept,CompiledDLClauseInfo>> m_byPredecessorConcept=new HashMap<>();
+    }
+
     protected static final class CompiledDLClauseInfo {
         protected final DLClauseEvaluator m_evaluator;
         protected final CompiledDLClauseInfo m_next;
         protected final int m_indexInList;
+        protected int m_guardedApplicationStamp;
 
         public CompiledDLClauseInfo(DLClauseEvaluator evaluator,CompiledDLClauseInfo next) {
             m_evaluator=evaluator;
