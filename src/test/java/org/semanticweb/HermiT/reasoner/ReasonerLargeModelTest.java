@@ -13,9 +13,9 @@ public class ReasonerLargeModelTest extends AbstractReasonerTest {
     }
 
     /**
-     * With creation order, the classification of this part-of graph builds subtrees that are blocked only after they
-     * were expanded, until memory runs out. The reasoner switches to individual reuse, which gives the hierarchy
-     * within seconds.
+     * With creation order and without label lemmas, the classification of this part-of graph builds subtrees that are
+     * blocked only after they were expanded, until memory runs out. The reasoner switches to individual reuse, which
+     * gives the hierarchy within seconds.
      */
     public void testSwitchToIndividualReuse() throws Exception {
         loadOntologyWithAxioms(ReasonerCoreBlockingTest.partOfGraph(25,3,1));
@@ -26,6 +26,7 @@ public class ReasonerLargeModelTest extends AbstractReasonerTest {
         String expected=getHierarchiesAsText();
         List<String> warnings=new ArrayList<>();
         c=new Configuration();
+        c.useLabelLemmas=false;
         c.warningMonitor=warnings::add;
         createReasoner(c,null);
         m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
@@ -42,6 +43,7 @@ public class ReasonerLargeModelTest extends AbstractReasonerTest {
         loadOntologyWithAxioms(ReasonerCoreBlockingTest.partOfGraph(20,3,1));
         List<String> warnings=new ArrayList<>();
         Configuration c=new Configuration();
+        c.useLabelLemmas=false;
         c.warningMonitor=warnings::add;
         createReasoner(c,null);
         m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);

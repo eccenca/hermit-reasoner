@@ -246,6 +246,14 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
      */
     public boolean switchExistentialStrategyForLargeModels;
 
+    /**
+     * If true (the default) and the existential strategy is CREATION_ORDER, a tree node waits with its expansion while
+     * a prototype with the atomic concepts of its label finds what follows from them, and takes those concepts (see
+     * LabelLemmas). Used only in ontologies without nominals, description graphs or rules whose bodies aren't
+     * connected, and with exact blocking.
+     */
+    public boolean useLabelLemmas;
+
     /**Create configuration.*/
     public Configuration() {
         warningMonitor=null;
@@ -267,6 +275,7 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
         prepareReasonerInferences=null;
         forceQuasiOrderClassification=false;
         switchExistentialStrategyForLargeModels=true;
+        useLabelLemmas=true;
     }
     protected void setIndividualReuseStrategyReuseAlways(Set<? extends AtomicConcept> concepts) {
         parameters.put("IndividualReuseStrategy.reuseAlways",concepts);
