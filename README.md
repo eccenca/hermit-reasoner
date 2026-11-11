@@ -7,7 +7,7 @@ It is based on the `master` branch of owlcs/hermit-reasoner at df7e00b9, which i
 ## Branches
 
 - `master`: upstream, unchanged.
-- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `develop`; two of them build on another change to the same code, which their commit messages name.
+- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `develop`; some of them build on other changes to the same code, which their commit messages name. `perf-label-lemmas` and `perf-blocking-by-prototype` start from `develop`, as they build on several of them.
 - `develop`: `run-wg-tests` with all changes merged, plus this README and the changelog. Releases of the fork are built from here.
 
 ## Versions
@@ -90,7 +90,7 @@ The test suite passes with blocking by prototype on, with all verify properties,
 
 - Three of the ontologies above (`ore_ont_9724`, `ore_ont_4669` and `ore_ont_1194`) still aren't classified within an hour: their models are large for other reasons.
 
-On the random test ontologies (3,000 with nominals, and 2,000 with many property axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20 seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which it rejects.
+On the random test ontologies (3,000 with nominals, and 2,000 with many property axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20 seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which it rejects. On 6,000 more random test ontologies without nominals, where label lemmas and blocking by prototype are used, HermiT gives the same results as JFact wherever both finish within 20 seconds; HermiT doesn't finish 3 of them, JFact 4.
 
 ## License
 
