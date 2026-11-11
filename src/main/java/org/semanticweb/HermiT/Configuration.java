@@ -256,7 +256,7 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
 
     /**
      * If true and label lemmas are used, a waiting node whose label is that of its prototype isn't expanded: the
-     * prototype's tree stands for its subtree (see LabelLemmas). False by default.
+     * prototype's tree stands for its subtree (see LabelLemmas). True by default.
      */
     public boolean useBlockingByPrototype;
 
@@ -282,7 +282,7 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
         forceQuasiOrderClassification=false;
         switchExistentialStrategyForLargeModels=true;
         useLabelLemmas=true;
-        useBlockingByPrototype=false;
+        useBlockingByPrototype=true;
     }
     protected void setIndividualReuseStrategyReuseAlways(Set<? extends AtomicConcept> concepts) {
         parameters.put("IndividualReuseStrategy.reuseAlways",concepts);

@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- `Configuration.useBlockingByPrototype` (off by default): with label lemmas, a waiting node whose label is that of its key's prototype, in the current test or in the model of an earlier one, isn't expanded; a copy of the prototype's tree stands for its subtree. A node is expanded as before if a DL-clause with several neighbours could match one of its own neighbours together with a child of the prototype. The README gives the argument why the copy is part of a model. With it, `ore_ont_7246` of the ORE 2015 corpus is classified in 1,481 seconds with 10 GB (the hierarchy is that of Konclude), and `ore_ont_7914`, `ore_ont_14817`, `ore_ont_3215` and `ore_ont_9663` take 69, 251, 576 and 279 seconds instead of 123, 341, 733 and 374 with label lemmas alone.
+- `Configuration.useBlockingByPrototype` (on by default): with label lemmas, a waiting node whose label is that of its key's prototype, in the current test or in the model of an earlier one, isn't expanded; a copy of the prototype's tree stands for its subtree. A node is expanded as before if a DL-clause with several neighbours could match one of its own neighbours together with a child of the prototype. The README gives the argument why the copy is part of a model. With it, `ore_ont_7246` of the ORE 2015 corpus is classified in 1,481 seconds with 10 GB (the hierarchy is that of Konclude), and `ore_ont_7914`, `ore_ont_14817`, `ore_ont_3215` and `ore_ont_9663` take 69, 251, 576 and 279 seconds instead of 123, 341, 733 and 374 with label lemmas alone.
 
 ### Changed
 

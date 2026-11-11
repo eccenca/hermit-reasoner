@@ -40,7 +40,7 @@ Core blocking (`Configuration.blockingStrategyType` `SIMPLE_CORE` or `COMPLEX_CO
 
 On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't classify within the corpus time limit, or that no reasoner classified, with 1 hour and 16 GB each:
 
-| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | now, with label lemmas | with blocking by prototype too |
+| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | now, with blocking by prototype too |
 |---|---|---|---|---|---|
 | `ore_ont_9944` | out of memory | done, 22 s | done, 895 s | done, 6 s | done, 5 s |
 | `ore_ont_11311` | out of memory | done, 13 s | done, 627 s | done, 5 s | done, 4 s |
@@ -59,7 +59,7 @@ On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't cl
 
 Every hierarchy that was finished is the same as Konclude's. On the other 301 ontologies of the corpus, the version with the switch gives the same results as Konclude, where Konclude is right, and none takes more than twice as long as before. For `ore_ont_10621`, the test tool first ran out of memory writing the hierarchy, as it wrote an axiom for every pair of its 33,434 unsatisfiable classes; its times are from a run with that fixed.
 
-The last two columns are the time of the classification alone, with 12 GB (10 GB for `ore_ont_7246`), measured with a smaller tool that wrote no hierarchy for `ore_ont_10621` within the hour; the other hierarchies are the same as Konclude's. With label lemmas, the other 301 ontologies of the corpus give the same results as before, and the same as Konclude except for `ore_ont_9540`, where JFact gives the same hierarchy as HermiT; one, `ore_ont_10750`, takes 301 seconds instead of 218.
+The last two columns are the time of the classification alone, with 12 GB (10 GB for `ore_ont_7246`), measured with a smaller tool that wrote no hierarchy for `ore_ont_10621` within the hour; the other hierarchies are the same as Konclude's. With label lemmas, the other 301 ontologies of the corpus give the same results as before, and the same as Konclude except for `ore_ont_9540`, where JFact gives the same hierarchy as HermiT; one, `ore_ont_10750`, takes 301 seconds instead of 218. With blocking by prototype too, the results are the same, the 298 that finish take 2,976 seconds instead of 3,583 with label lemmas alone, and `ore_ont_10750` takes 279 seconds.
 
 ## Label lemmas
 
@@ -76,7 +76,7 @@ Why the lemmas are sound:
 
 ### Blocking by prototype
 
-With `Configuration.useBlockingByPrototype` (off by default), a waiting node whose whole label (all concepts and data ranges) is that of its prototype isn't expanded. In the model, the node gets a copy of the prototype's tree. Why that is a model:
+With `Configuration.useBlockingByPrototype` (on by default), a waiting node whose whole label (all concepts and data ranges) is that of its prototype isn't expanded. In the model, the node gets a copy of the prototype's tree. Why that is a model:
 
 - Each node of the copy has the same label and edges as in the prototype's tree, and the node has the prototype's label.
 - A DL-clause with one neighbour of the node holds as it does at the prototype for the copied children, and as in the tableau for the node's own neighbours: its parent, and its children if it waits again after it was expanded.
@@ -88,7 +88,7 @@ The test suite passes with blocking by prototype on, with all verify properties,
 
 ## Known issues
 
-- Four of the ontologies above (`ore_ont_7246`, `ore_ont_9724`, `ore_ont_4669` and `ore_ont_1194`) still aren't classified within an hour, three with blocking by prototype: their models are large for other reasons.
+- Three of the ontologies above (`ore_ont_9724`, `ore_ont_4669` and `ore_ont_1194`) still aren't classified within an hour: their models are large for other reasons.
 
 On the random test ontologies (3,000 with nominals, and 2,000 with many property axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20 seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which it rejects.
 
