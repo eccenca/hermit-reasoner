@@ -14,6 +14,7 @@ import java.util.TreeSet;
 
 import org.semanticweb.HermiT.model.Atom;
 import org.semanticweb.HermiT.model.AtomicConcept;
+import org.semanticweb.HermiT.model.AtomicRole;
 import org.semanticweb.HermiT.model.DLClause;
 import org.semanticweb.HermiT.model.DLOntology;
 import org.semanticweb.HermiT.model.Individual;
@@ -42,6 +43,15 @@ import org.semanticweb.HermiT.tableau.Tableau;
  * for. A deterministic tableau keeps no dependency sets: there, every concept of a prototype follows from its key.
  * <p>
  * The lemmas of the prototypes of a test and the unsatisfiable keys are kept for the later tests of the tableau.
+ * <p>
+ * With blocking by prototype, a waiting node whose label is that of its prototype isn't expanded: a copy of the
+ * prototype's tree is a tree for it. Each neighbour of the copy of the prototype has the same label and edge as in
+ * the prototype's tree, and the prototype has no parent, so that the DL-clauses with one neighbour hold as they do at
+ * the prototype. A DL-clause with several neighbours could match one of the node's own neighbours (its parent, and
+ * its children if it waits again after it was expanded), which the tableau has, together with a copy of a child of
+ * the prototype; the node is expanded if one can, as far as their roles show. A waiting node that took the stored
+ * lemmas of its key is left as it is if its label is that of the key's prototype in the model of an earlier test:
+ * there, the tree of the prototype was apart from the other nodes, so that a copy of it is a tree for the node too.
  */
 public class LabelLemmas implements Serializable {
     private static final long serialVersionUID=-3209175536640522375L;
@@ -76,6 +86,8 @@ public class LabelLemmas implements Serializable {
     protected final Map<Set<AtomicConcept>,AtomicConcept[]> m_lemmasByKey;
     /** the keys found to be unsatisfiable */
     protected final Set<Set<AtomicConcept>> m_unsatisfiableKeys;
+    /** for blocking by prototype: the prototypes of the keys in the models of earlier tests */
+    protected final Map<Set<AtomicConcept>,StoredPrototype> m_storedPrototypesByKey;
     protected final Map<Set<AtomicConcept>,Prototype> m_prototypesByKey;
     protected final Map<Node,Prototype> m_prototypesByNode;
     protected final Map<Node,NodeState> m_nodeStates;
@@ -90,6 +102,18 @@ public class LabelLemmas implements Serializable {
     protected long m_numberOfPrototypes;
     protected long m_numberOfStoredLemmaUses;
     protected long m_numberOfCopies;
+    /** true if a waiting node with the label of its prototype is left as it is (see above) */
+    protected final boolean m_blockingByPrototype;
+    /**
+     * the DL-clauses with two or more neighbour variables: for each such variable, its role atoms as pairs of a role
+     * and Boolean.TRUE if the centre is the first argument
+     */
+    protected final List<List<List<Object[]>>> m_multiNeighbourClauses;
+    /** true if a DL-clause with two or more neighbours has a role atom between two of them or a neighbour without one */
+    protected boolean m_hasUnguardedClause;
+    protected ExtensionTable.Retrieval m_fromNodeRetrieval;
+    protected ExtensionTable.Retrieval m_toNodeRetrieval;
+    protected long m_numberOfNodesBlockedByPrototypes;
     protected int m_numberOfBacktrackingsInTest;
     /** true if the current test is done without lemmas */
     protected boolean m_offInTest;
@@ -101,9 +125,19 @@ public class LabelLemmas implements Serializable {
      * @param strategy the strategy whose nodes wait
      */
     public LabelLemmas(AbstractExpansionStrategy strategy) {
+        this(strategy,false);
+    }
+    /**
+     * @param strategy the strategy whose nodes wait
+     * @param blockingByPrototype true if a waiting node with the label of its prototype isn't expanded
+     */
+    public LabelLemmas(AbstractExpansionStrategy strategy,boolean blockingByPrototype) {
         m_strategy=strategy;
+        m_blockingByPrototype=blockingByPrototype;
+        m_multiNeighbourClauses=new ArrayList<>();
         m_lemmasByKey=new HashMap<>();
         m_unsatisfiableKeys=new HashSet<>();
+        m_storedPrototypesByKey=new HashMap<>();
         m_prototypesByKey=new HashMap<>();
         m_prototypesByNode=new IdentityHashMap<>();
         m_nodeStates=new IdentityHashMap<>();
@@ -124,8 +158,16 @@ public class LabelLemmas implements Serializable {
         m_dependencySetFactory=m_tableau.getDependencySetFactory();
         m_labelRetrieval=m_extensionManager.getBinaryExtensionTable().createRetrieval(new boolean[] { false,true },ExtensionTable.View.TOTAL);
         m_lemmasAllowed=exactBlocking && lemmasAllowed(m_tableau.getPermanentDLOntology());
+        m_fromNodeRetrieval=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { false,true,false },ExtensionTable.View.TOTAL);
+        m_toNodeRetrieval=m_extensionManager.getTernaryExtensionTable().createRetrieval(new boolean[] { false,false,true },ExtensionTable.View.TOTAL);
+        m_multiNeighbourClauses.clear();
+        m_hasUnguardedClause=false;
+        if (m_blockingByPrototype)
+            for (DLClause dlClause : m_tableau.getPermanentDLOntology().getDLClauses())
+                addMultiNeighbourClause(dlClause);
         m_lemmasByKey.clear();
         m_unsatisfiableKeys.clear();
+        m_storedPrototypesByKey.clear();
         clear();
     }
     /**
@@ -188,6 +230,116 @@ public class LabelLemmas implements Serializable {
         }
         return true;
     }
+    protected void addMultiNeighbourClause(DLClause dlClause) {
+        Variable centre=Variable.create("X");
+        Map<Variable,List<Object[]>> roleAtomsByNeighbour=new HashMap<>();
+        for (int atomIndex=0;atomIndex<dlClause.getBodyLength();atomIndex++) {
+            Atom atom=dlClause.getBodyAtom(atomIndex);
+            for (int argumentIndex=0;argumentIndex<atom.getArity();argumentIndex++)
+                if (atom.getArgument(argumentIndex) instanceof Variable && !centre.equals(atom.getArgument(argumentIndex)) && !roleAtomsByNeighbour.containsKey(atom.getArgument(argumentIndex)))
+                    roleAtomsByNeighbour.put((Variable)atom.getArgument(argumentIndex),new ArrayList<>());
+        }
+        if (roleAtomsByNeighbour.size()<2)
+            return;
+        for (int atomIndex=0;atomIndex<dlClause.getBodyLength();atomIndex++) {
+            Atom atom=dlClause.getBodyAtom(atomIndex);
+            if (atom.getDLPredicate() instanceof AtomicRole) {
+                if (centre.equals(atom.getArgument(0)) && roleAtomsByNeighbour.containsKey(atom.getArgument(1)))
+                    roleAtomsByNeighbour.get(atom.getArgument(1)).add(new Object[] { atom.getDLPredicate(),Boolean.TRUE });
+                else if (centre.equals(atom.getArgument(1)) && roleAtomsByNeighbour.containsKey(atom.getArgument(0)))
+                    roleAtomsByNeighbour.get(atom.getArgument(0)).add(new Object[] { atom.getDLPredicate(),Boolean.FALSE });
+                else if (!atom.getArgument(0).equals(atom.getArgument(1)))
+                    m_hasUnguardedClause=true;
+            }
+        }
+        for (List<Object[]> roleAtoms : roleAtomsByNeighbour.values())
+            if (roleAtoms.isEmpty())
+                m_hasUnguardedClause=true;
+        m_multiNeighbourClauses.add(new ArrayList<>(roleAtomsByNeighbour.values()));
+    }
+    /**
+     * @return true if the waiting node's subtree can be a copy of the tree of its prototype, or of the prototype of
+     *         its key in the model of an earlier test: same label, and no DL-clause can match one of the node's
+     *         own neighbours together with a child of the prototype
+     */
+    protected boolean blockedByPrototype(Node node,NodeState state) {
+        if (state.m_prototype!=null) {
+            Node prototypeNode=state.m_prototype.m_node;
+            if (!prototypeNode.isActive())
+                return false;
+            Set<Object> label=label(node);
+            if (!label.equals(label(prototypeNode)))
+                return false;
+            return blockedByPrototype(node,roles(m_fromNodeRetrieval,1,prototypeNode,null),roles(m_toNodeRetrieval,2,prototypeNode,null));
+        }
+        StoredPrototype storedPrototype=state.m_key==null ? null : m_storedPrototypesByKey.get(state.m_key);
+        if (storedPrototype==null || !label(node).equals(storedPrototype.m_label))
+            return false;
+        return blockedByPrototype(node,storedPrototype.m_toChildren,storedPrototype.m_fromChildren);
+    }
+    protected boolean blockedByPrototype(Node node,Set<AtomicRole> toChildren,Set<AtomicRole> fromChildren) {
+        if (m_hasUnguardedClause)
+            return false;
+        if (m_multiNeighbourClauses.isEmpty()) {
+            m_numberOfNodesBlockedByPrototypes++;
+            return true;
+        }
+        // the node's own neighbours: its parent, and its children if it waits again after it was expanded
+        Set<AtomicRole> toNeighbours=roles(m_fromNodeRetrieval,1,node,null);
+        Set<AtomicRole> fromNeighbours=roles(m_toNodeRetrieval,2,node,null);
+        for (List<List<Object[]>> neighbours : m_multiNeighbourClauses) {
+            // with two or more neighbours that all match, one matching an own neighbour and one a child of the
+            // prototype are different ones
+            boolean allMatch=true;
+            boolean ownMatches=false;
+            boolean childMatches=false;
+            for (List<Object[]> roleAtoms : neighbours) {
+                boolean matchesOwn=true;
+                boolean matchesChild=true;
+                for (Object[] roleAtom : roleAtoms) {
+                    boolean fromCentre=roleAtom[1]==Boolean.TRUE;
+                    if (!(fromCentre ? toNeighbours : fromNeighbours).contains(roleAtom[0]))
+                        matchesOwn=false;
+                    if (!(fromCentre ? toChildren : fromChildren).contains(roleAtom[0]))
+                        matchesChild=false;
+                }
+                if (!matchesOwn && !matchesChild)
+                    allMatch=false;
+                ownMatches|=matchesOwn;
+                childMatches|=matchesChild;
+            }
+            if (allMatch && ownMatches && childMatches)
+                return false;
+        }
+        m_numberOfNodesBlockedByPrototypes++;
+        return true;
+    }
+    /** @return the concepts and data ranges of the node other than owl:Thing */
+    protected Set<Object> label(Node node) {
+        Set<Object> result=new HashSet<>();
+        m_labelRetrieval.getBindingsBuffer()[1]=node;
+        m_labelRetrieval.open();
+        Object[] tupleBuffer=m_labelRetrieval.getTupleBuffer();
+        while (!m_labelRetrieval.afterLast()) {
+            if (tupleBuffer[0]!=AtomicConcept.THING)
+                result.add(tupleBuffer[0]);
+            m_labelRetrieval.next();
+        }
+        return result;
+    }
+    /** @return the roles of the edges between the node, at the bound position, and the other node, or any node if null */
+    protected Set<AtomicRole> roles(ExtensionTable.Retrieval retrieval,int boundPosition,Node node,Node otherNode) {
+        Set<AtomicRole> result=new HashSet<>();
+        retrieval.getBindingsBuffer()[boundPosition]=node;
+        retrieval.open();
+        Object[] tupleBuffer=retrieval.getTupleBuffer();
+        while (!retrieval.afterLast()) {
+            if (tupleBuffer[0] instanceof AtomicRole && (otherNode==null || tupleBuffer[3-boundPosition]==otherNode))
+                result.add((AtomicRole)tupleBuffer[0]);
+            retrieval.next();
+        }
+        return result;
+    }
     /** Forgets the prototypes and nodes of the test; the lemmas and unsatisfiable keys are kept. */
     public void clear() {
         m_prototypesByKey.clear();
@@ -201,8 +353,11 @@ public class LabelLemmas implements Serializable {
         m_numberOfBacktrackingsInTest=0;
         m_offInTest=m_offInNextTest;
         m_offInNextTest=false;
-        if (m_labelRetrieval!=null)
+        if (m_labelRetrieval!=null) {
             m_labelRetrieval.clear();
+            m_fromNodeRetrieval.clear();
+            m_toNodeRetrieval.clear();
+        }
     }
     /**
      * @return true if lemmas are used in the current test
@@ -263,7 +418,9 @@ public class LabelLemmas implements Serializable {
             return WAIT_CHANGED;
         }
         boolean changed=false;
-        AtomicConcept[] lemmas=m_lemmasByKey.get(key);
+        // a prototype of the test stands for the waiting nodes with blocking by prototype; its lemmas are stored
+        Prototype prototype=m_prototypesByKey.get(key);
+        AtomicConcept[] lemmas=prototype==null ? m_lemmasByKey.get(key) : null;
         if (lemmas!=null) {
             m_numberOfStoredLemmaUses++;
             for (AtomicConcept concept : lemmas)
@@ -271,10 +428,9 @@ public class LabelLemmas implements Serializable {
                     m_numberOfCopies++;
                     changed=true;
                 }
-            setState(node,new NodeState(null,true,rekeys,node.getNumberOfPositiveAtomicConcepts()));
+            setState(node,new NodeState(null,true,rekeys,node.getNumberOfPositiveAtomicConcepts(),key));
         }
         else {
-            Prototype prototype=m_prototypesByKey.get(key);
             if (prototype==null) {
                 prototype=createPrototype(node,key);
                 changed=true;
@@ -413,6 +569,8 @@ public class LabelLemmas implements Serializable {
             if (!node.isActive() || node.isBlocked() || !node.hasUnprocessedExistentials())
                 continue;
             NodeState state=m_nodeStates.get(node);
+            if (m_blockingByPrototype && blockedByPrototype(node,state))
+                continue;
             int labelSize=node.getNumberOfPositiveAtomicConcepts();
             boolean onlyLemmas;
             if (state.m_prototype==null)
@@ -494,9 +652,13 @@ public class LabelLemmas implements Serializable {
     /** Checks that no node waits that needs expanding and keeps the lemmas of the prototypes. */
     public void modelFound() {
         for (Node node : m_waitingNodes)
-            if (node.isActive() && !node.isBlocked() && m_strategy.hasExistentialToExpand(node))
+            if (node.isActive() && !node.isBlocked() && m_strategy.hasExistentialToExpand(node) && !(m_blockingByPrototype && blockedByPrototype(node,m_nodeStates.get(node))))
                 throw new IllegalStateException("A model was found while node "+node.getNodeID()+" waits with existentials to expand.");
         storeLemmas();
+        if (m_blockingByPrototype)
+            for (Prototype prototype : m_prototypesByKey.values())
+                if (!m_storedPrototypesByKey.containsKey(prototype.m_key) && prototype.m_node.isActive())
+                    m_storedPrototypesByKey.put(prototype.m_key,new StoredPrototype(label(prototype.m_node),roles(m_fromNodeRetrieval,1,prototype.m_node,null),roles(m_toNodeRetrieval,2,prototype.m_node,null)));
     }
     /** Keeps the lemmas of the prototypes for later: they follow from the keys whatever the test does next. */
     protected void storeLemmas() {
@@ -594,7 +756,7 @@ public class LabelLemmas implements Serializable {
      * @return the number of prototypes, of uses of stored lemmas and of copied lemmas so far
      */
     public String getStatistics() {
-        return "prototypes "+m_numberOfPrototypes+", uses of stored lemmas "+m_numberOfStoredLemmaUses+", copies "+m_numberOfCopies+", stored keys "+m_lemmasByKey.size()+", unsatisfiable keys "+m_unsatisfiableKeys.size()+", tests done again without lemmas "+m_numberOfTestsWithoutLemmas;
+        return "prototypes "+m_numberOfPrototypes+", uses of stored lemmas "+m_numberOfStoredLemmaUses+", copies "+m_numberOfCopies+", stored keys "+m_lemmasByKey.size()+", unsatisfiable keys "+m_unsatisfiableKeys.size()+", tests done again without lemmas "+m_numberOfTestsWithoutLemmas+", blocked by prototypes "+m_numberOfNodesBlockedByPrototypes;
     }
 
     protected static final class Prototype implements Serializable {
@@ -623,12 +785,32 @@ public class LabelLemmas implements Serializable {
         protected final int m_rekeys;
         /** the number of positive atomic concepts the node had when it took stored lemmas or stopped waiting */
         protected final int m_labelSize;
+        /** the key of a node that took stored lemmas, or null */
+        protected final Set<AtomicConcept> m_key;
 
         protected NodeState(Prototype prototype,boolean waiting,int rekeys,int labelSize) {
+            this(prototype,waiting,rekeys,labelSize,null);
+        }
+        protected NodeState(Prototype prototype,boolean waiting,int rekeys,int labelSize,Set<AtomicConcept> key) {
+            m_key=key;
             m_prototype=prototype;
             m_waiting=waiting;
             m_rekeys=rekeys;
             m_labelSize=labelSize;
+        }
+    }
+
+    /** The label of a prototype in the model of an earlier test, and the roles of the edges to and from its children. */
+    protected static final class StoredPrototype implements Serializable {
+        private static final long serialVersionUID=2290431513604315264L;
+        protected final Set<Object> m_label;
+        protected final Set<AtomicRole> m_toChildren;
+        protected final Set<AtomicRole> m_fromChildren;
+
+        protected StoredPrototype(Set<Object> label,Set<AtomicRole> toChildren,Set<AtomicRole> fromChildren) {
+            m_label=label;
+            m_toChildren=toChildren;
+            m_fromChildren=fromChildren;
         }
     }
 

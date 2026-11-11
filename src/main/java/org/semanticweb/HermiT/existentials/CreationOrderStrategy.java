@@ -43,9 +43,17 @@ public class CreationOrderStrategy extends AbstractExpansionStrategy implements 
      * @param useLabelLemmas true to use label lemmas (see LabelLemmas)
      */
     public CreationOrderStrategy(BlockingStrategy strategy,boolean useLabelLemmas) {
+        this(strategy,useLabelLemmas,false);
+    }
+    /**
+     * @param strategy strategy
+     * @param useLabelLemmas true to use label lemmas (see LabelLemmas)
+     * @param useBlockingByPrototype true to leave a waiting node with the label of its prototype as it is (see LabelLemmas)
+     */
+    public CreationOrderStrategy(BlockingStrategy strategy,boolean useLabelLemmas,boolean useBlockingByPrototype) {
         super(strategy,true);
         if (useLabelLemmas)
-            m_labelLemmas=new LabelLemmas(this);
+            m_labelLemmas=new LabelLemmas(this,useBlockingByPrototype);
     }
     @Override
     public boolean isDeterministic() {
