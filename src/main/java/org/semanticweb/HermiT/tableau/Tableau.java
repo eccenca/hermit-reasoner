@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.semanticweb.HermiT.existentials.ExistentialExpansionStrategy;
+import org.semanticweb.HermiT.existentials.LabelLemmas;
 import org.semanticweb.HermiT.model.Atom;
 import org.semanticweb.HermiT.model.AtLeastConcept;
 import org.semanticweb.HermiT.model.AtomicConcept;
@@ -574,6 +575,19 @@ public final class Tableau implements Serializable {
         return result;
     }
     protected boolean isSatisfiableFromScratch(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
+        Map<Term,Node> originalTermsToNodes=termsToNodes.isEmpty() ? null : new HashMap<>(termsToNodes);
+        try {
+            return isSatisfiableFromScratchOnce(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+        }
+        catch (LabelLemmas.TestWithoutLemmasException e) {
+            // the test backtracked too often with label lemmas: it is done again without them
+            termsToNodes.clear();
+            if (originalTermsToNodes!=null)
+                termsToNodes.putAll(originalTermsToNodes);
+            return isSatisfiableFromScratchOnce(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,termsToNodes,nodesForIndividuals);
+        }
+    }
+    protected boolean isSatisfiableFromScratchOnce(boolean loadPermanentABox,boolean loadAdditionalABox,Set<Atom> perTestPositiveFactsNoDependency,Set<Atom> perTestNegativeFactsNoDependency,Set<Atom> perTestPositiveFactsDummyDependency,Set<Atom> perTestNegativeFactsDummyDependency,Map<Term,Node> termsToNodes,Map<Individual,Node> nodesForIndividuals) {
         if (canKeepModelOfTest(loadPermanentABox,loadAdditionalABox,perTestPositiveFactsNoDependency,perTestNegativeFactsNoDependency,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency,nodesForIndividuals))
             return buildABoxModel(termsToNodes,nodesForIndividuals,perTestPositiveFactsDummyDependency,perTestNegativeFactsDummyDependency);
         clear();

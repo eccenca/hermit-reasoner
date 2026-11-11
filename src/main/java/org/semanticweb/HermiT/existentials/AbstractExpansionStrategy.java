@@ -50,6 +50,7 @@ import org.semanticweb.HermiT.tableau.ExtensionManager;
 import org.semanticweb.HermiT.tableau.ExtensionTable;
 import org.semanticweb.HermiT.tableau.InterruptFlag;
 import org.semanticweb.HermiT.tableau.Node;
+import org.semanticweb.HermiT.tableau.NodeType;
 import org.semanticweb.HermiT.tableau.Tableau;
 
 /**
@@ -108,6 +109,10 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      */
     protected Node m_nodeBeingExpanded;
     protected boolean[] m_expandFromFirstNodeByBranchingPoint=new boolean[16];
+    /** the label lemmas, or null if they aren't used */
+    protected LabelLemmas m_labelLemmas;
+    /** true if lemmas were added in the current search */
+    protected boolean m_lemmasAdded;
     /** if true, every search checks that it doesn't miss a node with existentials to expand, which is slow */
     protected static final boolean VERIFY=Boolean.getBoolean("org.semanticweb.HermiT.verifyExistentials");
     protected final List<ExistentialConcept> m_processedExistentials;
@@ -142,6 +147,8 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_existentialExpansionManager=m_tableau.getExistentialExpansionManager();
         m_descriptionGraphManager=m_tableau.getDescriptionGraphManager();
         m_blockingStrategy.initialize(m_tableau);
+        if (m_labelLemmas!=null)
+            m_labelLemmas.initialize(m_tableau,m_blockingStrategy.isExact());
     }
     @Override
     public void additionalDLOntologySet(DLOntology additionalDLOntology) {
@@ -163,10 +170,19 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_processedExistentials.clear();
         m_ternaryExtensionTableSearch01Bound.clear();
         m_ternaryExtensionTableSearch02Bound.clear();
+        if (m_labelLemmas!=null)
+            m_labelLemmas.clear();
     }
     @Override
     public boolean expandExistentials(boolean finalChance) {
         TableauMonitor monitor=m_tableau.getTableauMonitor();
+        boolean labelLemmas=m_labelLemmas!=null && m_labelLemmas.isActive();
+        if (labelLemmas)
+            m_labelLemmas.checkNumberOfBacktrackings();
+        // the nodes that follow prototypes take their new lemmas first
+        if (labelLemmas && m_labelLemmas.copyNewPrototypeConcepts())
+            return true;
+        m_lemmasAdded=false;
         // a node can become unblocked only where the blocking status changes
         Node firstNodeWithChangedBlocking=m_blockingStrategy.getFirstNodeWithChangedBlocking(m_tableau);
         m_blockingStrategy.computeBlocking(finalChance);
@@ -201,8 +217,8 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         }
         m_expandFromFirstNode=false;
         m_firstNodeToExpand=null;
-        while (node!=null && (!extensionsChanged || !m_expandNodeAtATime)) {
-            if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials()) {
+        while (node!=null && (!extensionsChanged || !m_expandNodeAtATime) && !(m_lemmasAdded && m_extensionManager.containsClash())) {
+            if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials() && (!labelLemmas || !waits(node))) {
                 m_nodeBeingExpanded=node;
                 if (m_nodesWithCurrentlySatisfiedExistentials.remove(node))
                     m_removedNodesWithCurrentlySatisfiedExistentials.add(node);
@@ -259,7 +275,36 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         }
         // the search may have stopped early: the nodes from here on weren't checked
         updateFirstNodeToExpand(node);
-        return extensionsChanged;
+        if (labelLemmas && !extensionsChanged && !m_lemmasAdded && m_labelLemmas.hasWaitingNodes() && !m_extensionManager.containsClash())
+            return m_labelLemmas.releaseWaitingNodes();
+        return extensionsChanged || m_lemmasAdded;
+    }
+    /**
+     * @return true if the node waits for the lemmas of its label (see LabelLemmas)
+     */
+    protected boolean waits(Node node) {
+        if (node.getNodeType()!=NodeType.TREE_NODE)
+            return false;
+        // the branching point of a new prototype is pushed while the search is at the node
+        m_nodeBeingExpanded=node;
+        int action=m_labelLemmas.nodeToExpand(node);
+        m_nodeBeingExpanded=null;
+        if (action==LabelLemmas.WAIT_CHANGED)
+            m_lemmasAdded=true;
+        return action!=LabelLemmas.EXPAND;
+    }
+    /**
+     * @return the label lemmas, or null if they aren't used
+     */
+    public LabelLemmas getLabelLemmas() {
+        return m_labelLemmas;
+    }
+    /**
+     * Called by the label lemmas for a node that stops waiting.
+     */
+    protected void nodeReleased(Node node) {
+        m_nodesWithExistentials.add(node);
+        updateFirstNodeToExpand(node);
     }
     /** @return true if the node has an existential that isn't satisfied */
     protected boolean hasExistentialToExpand(Node node) {
@@ -273,7 +318,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
      */
     protected void verifyFirstNodeToExpand(Node firstNode) {
         for (Node node=m_tableau.getFirstTableauNode();node!=null;node=node.getNextTableauNode())
-            if (node.isActive() && !node.isBlocked() && hasExistentialToExpand(node) && (!m_nodesWithExistentials.contains(node) || firstNode==null || node.getNodeID()<firstNode.getNodeID()))
+            if (node.isActive() && !node.isBlocked() && hasExistentialToExpand(node) && (m_labelLemmas==null || !m_labelLemmas.isWaiting(node)) && (!m_nodesWithExistentials.contains(node) || firstNode==null || node.getNodeID()<firstNode.getNodeID()))
                 throw new IllegalStateException("The search for existentials to expand misses node "+node.getNodeID()+".");
     }
     /**
@@ -286,6 +331,8 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
     @Override
     public void assertionAdded(Concept concept,Node node,boolean isCore) {
         m_blockingStrategy.assertionAdded(concept,node,isCore);
+        if (m_labelLemmas!=null)
+            m_labelLemmas.conceptAdded(concept,node);
         if (concept instanceof ExistentialConcept) {
             m_nodesWithExistentials.add(node);
             updateFirstNodeToExpand(node);
@@ -358,6 +405,8 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
             m_firstNodeToExpand=null;
         m_nodesWithExistentials.remove(node);
         m_nodesWithCurrentlySatisfiedExistentials.remove(node);
+        if (m_labelLemmas!=null)
+            m_labelLemmas.nodeDestroyed(node);
     }
     @Override
     public void branchingPointPushed() {
@@ -374,6 +423,8 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
             firstNodeToExpand=m_nodeBeingExpanded;
         m_firstNodeToExpandByBranchingPoint[level]=firstNodeToExpand;
         m_expandFromFirstNodeByBranchingPoint[level]=m_expandFromFirstNode;
+        if (m_labelLemmas!=null)
+            m_labelLemmas.branchingPointPushed(level);
     }
     @Override
     public void backtrack() {
@@ -385,10 +436,14 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         // the nodes created after the branching point are destroyed after this, which removes them again
         for (int index=m_removedNodesWithCurrentlySatisfiedExistentials.size()-1;index>=m_removedNodesWithCurrentlySatisfiedExistentialsByBranchingPoint[level];index--)
             m_nodesWithCurrentlySatisfiedExistentials.add(m_removedNodesWithCurrentlySatisfiedExistentials.remove(index));
+        if (m_labelLemmas!=null)
+            m_labelLemmas.backtrack(level);
     }
     @Override
     public void modelFound() {
         m_blockingStrategy.modelFound();
+        if (m_labelLemmas!=null && m_labelLemmas.isActive())
+            m_labelLemmas.modelFound();
     }
     @Override
     public boolean isExact() {

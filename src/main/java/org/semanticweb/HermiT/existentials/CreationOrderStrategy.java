@@ -38,6 +38,15 @@ public class CreationOrderStrategy extends AbstractExpansionStrategy implements 
     public CreationOrderStrategy(BlockingStrategy strategy) {
         super(strategy,true);
     }
+    /**
+     * @param strategy strategy
+     * @param useLabelLemmas true to use label lemmas (see LabelLemmas)
+     */
+    public CreationOrderStrategy(BlockingStrategy strategy,boolean useLabelLemmas) {
+        super(strategy,true);
+        if (useLabelLemmas)
+            m_labelLemmas=new LabelLemmas(this);
+    }
     @Override
     public boolean isDeterministic() {
         return true;
