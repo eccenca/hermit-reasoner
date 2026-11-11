@@ -64,7 +64,8 @@ public class ReasonerLabelLemmasTest extends AbstractReasonerTest {
 
     /**
      * In a deterministic tableau, which keeps no dependency sets, an unsatisfiable key of a successor makes the test
-     * unsatisfiable.
+     * unsatisfiable. Lemmas are used in the tests of the classification only: a test of a single class has an
+     * additional ontology.
      */
     public void testUnsatisfiableKeyInADeterministicTableau() throws Exception {
         loadOntologyWithAxioms("SubClassOf(:C ObjectSomeValuesFrom(:r :A)) "
@@ -72,6 +73,9 @@ public class ReasonerLabelLemmasTest extends AbstractReasonerTest {
             +"SubClassOf(:B ObjectSomeValuesFrom(:r :F))");
         createReasoner();
         assertTrue(m_reasoner.getTableau().isDeterministic());
+        m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        // the prototype of A has no model: no lemmas are stored
+        assertFalse(labelLemmas(m_reasoner).getStatistics().startsWith("prototypes 0,"));
         assertSatisfiable("C",false);
         assertSatisfiable("A",false);
         assertSatisfiable("B",true);
@@ -86,6 +90,8 @@ public class ReasonerLabelLemmasTest extends AbstractReasonerTest {
             +"SubClassOf(:P ObjectAllValuesFrom(:r :G)) SubClassOf(ObjectIntersectionOf(:A :G) owl:Nothing) "
             +"SubClassOf(:A ObjectSomeValuesFrom(:s :A))");
         createReasoner();
+        m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        assertFalse(labelLemmas(m_reasoner).getLemmas().isEmpty());
         assertSatisfiable("C",true);
         assertSubsumedBy("C","Q",true);
         assertSubsumedBy("C","P",false);
