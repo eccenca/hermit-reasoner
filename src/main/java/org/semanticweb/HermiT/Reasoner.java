@@ -2644,7 +2644,7 @@ public class Reasoner implements OWLReasoner {
         ExistentialExpansionStrategy existentialsExpansionStrategy=null;
         switch (configuration.existentialStrategyType) {
         case CREATION_ORDER:
-            existentialsExpansionStrategy=new CreationOrderStrategy(blockingStrategy,configuration.useLabelLemmas);
+            existentialsExpansionStrategy=new CreationOrderStrategy(blockingStrategy,configuration.useLabelLemmas,configuration.useBlockingByPrototype);
             break;
         case EL:
             existentialsExpansionStrategy=new IndividualReuseStrategy(blockingStrategy,true);

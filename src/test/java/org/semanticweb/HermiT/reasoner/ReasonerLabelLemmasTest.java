@@ -158,6 +158,48 @@ public class ReasonerLabelLemmasTest extends AbstractReasonerTest {
         assertTrue(warnings.toString(),warnings.isEmpty());
     }
 
+    protected Configuration withBlockingByPrototype() {
+        Configuration c=new Configuration();
+        c.useBlockingByPrototype=true;
+        return c;
+    }
+
+    /**
+     * The r-successor of a C has the label of its prototype, whose r-predecessor is a D. As r is inverse functional,
+     * the node's r-predecessor, the C, which isn't a D, would have to be that one: the node can't be blocked by its
+     * prototype, and C is unsatisfiable.
+     */
+    public void testBlockingByPrototypeWithParentAndChildInOneClause() throws Exception {
+        loadOntologyWithAxioms("SubClassOf(:C ObjectComplementOf(:D)) SubClassOf(:C ObjectSomeValuesFrom(:r :A)) "
+            +"SubClassOf(:A ObjectSomeValuesFrom(ObjectInverseOf(:r) :D)) InverseFunctionalObjectProperty(:r) "
+            +"SubClassOf(:E ObjectSomeValuesFrom(:r :A))");
+        createReasoner(withBlockingByPrototype(),null);
+        m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        assertFalse(labelLemmas(m_reasoner).getLemmas().isEmpty());
+        assertSatisfiable("C",false);
+        assertSatisfiable("A",true);
+        assertSatisfiable("E",true);
+    }
+
+    /**
+     * With blocking by prototype, nodes are blocked by prototypes of the same test and of earlier ones, and the
+     * hierarchy is that of individual reuse.
+     */
+    public void testBlockingByPrototype() throws Exception {
+        loadOntologyWithAxioms(ReasonerCoreBlockingTest.partOfGraph(25,3,1)
+            +"SubClassOf(:C3 ObjectUnionOf(:C5 :D0)) SubClassOf(:C2 ObjectSomeValuesFrom(:synapse ObjectUnionOf(:C1 :C9)))");
+        Configuration c=new Configuration();
+        c.existentialStrategyType=Configuration.ExistentialStrategyType.INDIVIDUAL_REUSE;
+        createReasoner(c,null);
+        m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        String expected=getHierarchiesAsText();
+        createReasoner(withBlockingByPrototype(),null);
+        m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        assertEquals(expected,getHierarchiesAsText());
+        String statistics=labelLemmas(m_reasoner).getStatistics();
+        assertFalse(statistics,statistics.endsWith("blocked by prototypes 0"));
+    }
+
     /**
      * Lemmas aren't used with nominals: a prototype's tree could reach the nominal's node.
      */
