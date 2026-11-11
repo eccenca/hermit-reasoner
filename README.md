@@ -22,12 +22,13 @@ mvn package
 
 The test suite passes. Test 11 of `OWLLinkTest.testBobTests` is left out: its test file `11.owl` has an empty `owl:unionOf` and `owl:intersectionOf`, which OWLAPI 5.5.1 can't load ([owlcs/owlapi#951](https://github.com/owlcs/owlapi/issues/951)). To build without running the tests, use `mvn package -DskipTests`.
 
-Three system properties check the faster ways of this fork against slower ones, which makes HermiT slow; the test suite passes with all of them:
+Five system properties check the faster ways of this fork against slower ones, which makes HermiT slow; the test suite passes with all of them:
 
 - `org.semanticweb.HermiT.verifyBlocking=true`: every update of the blocking status is checked against a computation from scratch.
 - `org.semanticweb.HermiT.verifyExistentials=true`: every search for existentials to expand is checked against all nodes.
 - `org.semanticweb.HermiT.verifyABoxModel=true`: every test that starts from the model of the ABox is done from scratch too, and the results are compared.
 - `org.semanticweb.HermiT.verifyTypesIndex=true`: every lookup of the concepts an individual is a known or possible instance of is checked against a search of the whole hierarchy.
+- `org.semanticweb.HermiT.verifyLemmas=true`: at every branching point, every node that waits for label lemmas is checked to have the lemmas of its prototype, and every model is checked to have no waiting node with existentials to expand.
 
 ## Large models
 
