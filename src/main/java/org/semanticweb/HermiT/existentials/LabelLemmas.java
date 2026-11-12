@@ -694,8 +694,9 @@ public class LabelLemmas implements Serializable {
             m_nodeStates.put(node,state);
         if (state!=null && state.m_waiting)
             m_waitingNodes.add(node);
-        else
-            m_waitingNodes.remove(node);
+        else if (m_waitingNodes.remove(node))
+            // the search for existentials left the node out while it waited
+            m_strategy.nodeReleased(node);
     }
     protected void log(Object object,Object change) {
         // a deterministic tableau doesn't backtrack
