@@ -218,7 +218,15 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         m_expandFromFirstNode=false;
         m_firstNodeToExpand=null;
         while (node!=null && (!extensionsChanged || !m_expandNodeAtATime) && !(m_lemmasAdded && m_extensionManager.containsClash())) {
-            if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials() && (!labelLemmas || !waits(node))) {
+            if (labelLemmas && node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials() && waits(node)) {
+                // a waiting node is left out of the searches until it is released (see nodeReleased): with 275,000
+                // waiting nodes in the consistency check of ore_ont_1194, every search went through all of them
+                Node nextNode=m_nodesWithExistentials.higher(node);
+                m_nodesWithExistentials.remove(node);
+                node=nextNode;
+                continue;
+            }
+            if (node.isActive() && !node.isBlocked() && node.hasUnprocessedExistentials()) {
                 m_nodeBeingExpanded=node;
                 if (m_nodesWithCurrentlySatisfiedExistentials.remove(node))
                     m_removedNodesWithCurrentlySatisfiedExistentials.add(node);
@@ -300,7 +308,7 @@ public abstract class AbstractExpansionStrategy implements ExistentialExpansionS
         return m_labelLemmas;
     }
     /**
-     * Called by the label lemmas for a node that stops waiting.
+     * Called by the label lemmas for a node that stops waiting, or whose waiting is undone by backtracking.
      */
     protected void nodeReleased(Node node) {
         m_nodesWithExistentials.add(node);
