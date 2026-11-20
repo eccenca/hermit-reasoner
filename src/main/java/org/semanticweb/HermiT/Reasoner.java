@@ -60,6 +60,7 @@ import org.semanticweb.HermiT.hierarchy.HierarchySearch;
 import org.semanticweb.HermiT.hierarchy.InstanceManager;
 import org.semanticweb.HermiT.hierarchy.QuasiOrderClassification;
 import org.semanticweb.HermiT.hierarchy.QuasiOrderClassificationForRoles;
+import org.semanticweb.HermiT.hierarchy.SaturationClassification;
 import org.semanticweb.HermiT.model.Atom;
 import org.semanticweb.HermiT.model.AtomicConcept;
 import org.semanticweb.HermiT.model.AtomicRole;
@@ -946,7 +947,20 @@ public class Reasoner implements OWLReasoner {
                                 m_configuration.reasonerProgressMonitor.reasonerTaskProgressChanged(m_processedConcepts,numRelevantConcepts);
                         }
                     };
-                    m_atomicConceptHierarchy=classifyAtomicConcepts(getTableau(),progressMonitor,AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,m_configuration.forceQuasiOrderClassification);
+                    SaturationClassification saturation=createSaturationClassification();
+                    if (saturation!=null)
+                        m_atomicConceptHierarchy=saturation.classify(AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,progressMonitor);
+                    if (m_atomicConceptHierarchy!=null) {
+                        if (SaturationClassification.VERIFY) {
+                            Hierarchy<AtomicConcept> tableauHierarchy=classifyAtomicConcepts(getTableau(),progressMonitor,AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,m_configuration.forceQuasiOrderClassification);
+                            String difference=SaturationClassification.difference(tableauHierarchy,m_atomicConceptHierarchy);
+                            if (difference!=null)
+                                throw new IllegalStateException("The classification by saturation differs from the one by tableau tests: "+difference);
+                        }
+                    }
+                    else
+                        // no saturation, or one that met a merge that it doesn't support
+                        m_atomicConceptHierarchy=classifyAtomicConcepts(getTableau(),progressMonitor,AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,m_configuration.forceQuasiOrderClassification);
                     if (m_instanceManager!=null)
                         m_instanceManager.setToClassifiedConceptHierarchy(m_atomicConceptHierarchy);
                 }
@@ -955,6 +969,19 @@ public class Reasoner implements OWLReasoner {
                         m_configuration.reasonerProgressMonitor.reasonerTaskStopped();
                 }
             }
+        }
+    }
+    /**
+     * @return the classification by saturation, or null if it isn't used for the ontology
+     */
+    protected SaturationClassification createSaturationClassification() {
+        if (!m_configuration.useSaturation)
+            return null;
+        try {
+            return new SaturationClassification(m_dlOntology);
+        }
+        catch (@SuppressWarnings("unused") IllegalArgumentException e) {
+            return null;
         }
     }
     @Override

@@ -17,6 +17,7 @@ import org.semanticweb.HermiT.existentials.CreationOrderStrategy;
 import org.semanticweb.HermiT.existentials.LabelLemmas;
 import org.semanticweb.HermiT.model.Atom;
 import org.semanticweb.HermiT.model.AtomicConcept;
+import org.semanticweb.HermiT.model.DescriptionGraph;
 import org.semanticweb.HermiT.model.Individual;
 import org.semanticweb.HermiT.tableau.InterruptFlag;
 import org.semanticweb.HermiT.tableau.ReasoningTaskDescription;
@@ -27,6 +28,13 @@ public class ReasonerLabelLemmasTest extends AbstractReasonerTest {
 
     public ReasonerLabelLemmasTest(String name) {
         super(name);
+    }
+
+    /** these tests are about the tableau: Horn ontologies would be classified by saturation */
+    @Override
+    protected void createReasoner(Configuration configuration,Set<DescriptionGraph> descriptionGraphs) {
+        configuration.useSaturation=false;
+        super.createReasoner(configuration,descriptionGraphs);
     }
 
     protected LabelLemmas labelLemmas(Reasoner reasoner) {

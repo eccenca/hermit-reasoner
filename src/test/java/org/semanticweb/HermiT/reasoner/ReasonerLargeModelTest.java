@@ -2,14 +2,23 @@ package org.semanticweb.HermiT.reasoner;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.semanticweb.HermiT.Configuration;
+import org.semanticweb.HermiT.model.DescriptionGraph;
 import org.semanticweb.owlapi.reasoner.InferenceType;
 @SuppressWarnings("javadoc")
 public class ReasonerLargeModelTest extends AbstractReasonerTest {
 
     public ReasonerLargeModelTest(String name) {
         super(name);
+    }
+
+    /** these tests are about the tableau: Horn ontologies would be classified by saturation */
+    @Override
+    protected void createReasoner(Configuration configuration,Set<DescriptionGraph> descriptionGraphs) {
+        configuration.useSaturation=false;
+        super.createReasoner(configuration,descriptionGraphs);
     }
 
     /**

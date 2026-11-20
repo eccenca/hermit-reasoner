@@ -40,26 +40,39 @@ Core blocking (`Configuration.blockingStrategyType` `SIMPLE_CORE` or `COMPLEX_CO
 
 On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't classify within the corpus time limit, or that no reasoner classified, with 1 hour and 16 GB each:
 
-| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | now, with blocking by prototype too |
-|---|---|---|---|---|---|
-| `ore_ont_9944` | out of memory | done, 22 s | done, 895 s | done, 6 s | done, 5 s |
-| `ore_ont_11311` | out of memory | done, 13 s | done, 627 s | done, 5 s | done, 4 s |
-| `ore_ont_10621` | timeout (14,970 of 41,649 classes, about 2.8 hours in all) | done, 1,881 s | done, 1,047 s | done, 1,613 s, after the switch | done, 1,803 s, after the switch |
-| `ore_ont_11460` | done, 391 s | done, 328 s | done, 618 s | done, 242 s | done, 163 s |
-| `ore_ont_15846` | done, 554 s | done, 501 s | done, 1,222 s | done, 590 s | done, 561 s |
-| `ore_ont_7581` | done, 237 s | done, 222 s | timeout (39,801 of 72,991 classes) | done, 136 s | done, 35 s |
-| `ore_ont_7246` | timeout (48,892 of 70,224 classes) | timeout (64,860) | timeout (423) | timeout | done, 1,481 s |
-| `ore_ont_14817` | timeout, no class classified | timeout (41,104 of 58,366 classes) | timeout, no class classified | done, 341 s | done, 251 s |
-| `ore_ont_3215` | timeout (495 of 54,975 classes) | timeout (802) | timeout (1,284) | done, 733 s | done, 576 s |
-| `ore_ont_7914` | timeout (225 of 17,682 classes) | timeout (225) | timeout (188) | done, 123 s | done, 69 s |
-| `ore_ont_9724` | out of memory | timeout (461 of 23,138 classes) | timeout, no class classified | timeout | timeout |
-| `ore_ont_9663` | out of memory | out of memory | timeout, no class classified | done, 374 s | done, 279 s |
-| `ore_ont_4669` | out of memory | out of memory | out of memory | out of memory | out of memory |
-| `ore_ont_1194` | out of memory | out of memory | out of memory | out of memory | out of memory |
+| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | now, with blocking by prototype too | saturation of Horn ontologies (whole run) |
+|---|---|---|---|---|---|---|
+| `ore_ont_9944` | out of memory | done, 22 s | done, 895 s | done, 6 s | done, 5 s | done, 3 s |
+| `ore_ont_11311` | out of memory | done, 13 s | done, 627 s | done, 5 s | done, 4 s | done, 3 s |
+| `ore_ont_10621` | timeout (14,970 of 41,649 classes, about 2.8 hours in all) | done, 1,881 s | done, 1,047 s | done, 1,613 s, after the switch | done, 1,803 s, after the switch | not Horn: as before |
+| `ore_ont_11460` | done, 391 s | done, 328 s | done, 618 s | done, 242 s | done, 163 s | not Horn: as before |
+| `ore_ont_15846` | done, 554 s | done, 501 s | done, 1,222 s | done, 590 s | done, 561 s | not Horn: as before |
+| `ore_ont_7581` | done, 237 s | done, 222 s | timeout (39,801 of 72,991 classes) | done, 136 s | done, 35 s | done, 17 s |
+| `ore_ont_7246` | timeout (48,892 of 70,224 classes) | timeout (64,860) | timeout (423) | timeout | done, 1,481 s | done, 18 s |
+| `ore_ont_14817` | timeout, no class classified | timeout (41,104 of 58,366 classes) | timeout, no class classified | done, 341 s | done, 251 s | not Horn: as before |
+| `ore_ont_3215` | timeout (495 of 54,975 classes) | timeout (802) | timeout (1,284) | done, 733 s | done, 576 s | not Horn: as before |
+| `ore_ont_7914` | timeout (225 of 17,682 classes) | timeout (225) | timeout (188) | done, 123 s | done, 69 s | not Horn: as before |
+| `ore_ont_9724` | out of memory | timeout (461 of 23,138 classes) | timeout, no class classified | timeout | timeout | done, 23 s |
+| `ore_ont_9663` | out of memory | out of memory | timeout, no class classified | done, 374 s | done, 279 s | not Horn: as before |
+| `ore_ont_4669` | out of memory | out of memory | out of memory | out of memory | out of memory | not Horn: as before |
+| `ore_ont_1194` | out of memory | out of memory | out of memory | out of memory | out of memory | not Horn: as before |
 
 Every hierarchy that was finished is the same as Konclude's. On the other 301 ontologies of the corpus, the version with the switch gives the same results as Konclude, where Konclude is right, and none takes more than twice as long as before. For `ore_ont_10621`, the test tool first ran out of memory writing the hierarchy, as it wrote an axiom for every pair of its 33,434 unsatisfiable classes; its times are from a run with that fixed.
 
 The last two columns are the time of the classification alone, with 12 GB (10 GB for `ore_ont_7246`), measured with a smaller tool that wrote no hierarchy for `ore_ont_10621` within the hour; the other hierarchies are the same as Konclude's. With label lemmas, the other 301 ontologies of the corpus give the same results as before, and the same as Konclude except for `ore_ont_9540`, where JFact gives the same hierarchy as HermiT; one, `ore_ont_10750`, takes 301 seconds instead of 218. With blocking by prototype too, the results are the same, the 298 that finish take 2,976 seconds instead of 3,583 with label lemmas alone, and `ore_ont_10750` takes 279 seconds.
+
+The column on the saturation is the time of the whole run of the test framework (loading, classification and writing the hierarchy), with 16 GB; the hierarchies are the same as Konclude's. The ontologies that aren't Horn are classified by tableau tests, as in the column before.
+
+## Classification by saturation
+
+The atomic concepts of a Horn ontology without nominals, datatypes or description graphs are classified by saturation (consequence-based reasoning, `SaturationClassification`) instead of a tableau test per concept (`Configuration.useSaturation`, on by default). A context stands for all elements of the canonical model with the same core: the filler concepts of the existential that created them, the roles from their predecessor, and those concepts of the predecessor that a DL-clause can read through these roles. A context computes its label once, for all its elements, by applying the DL-clauses with its predecessor, itself (through reflexive properties) and its successors as neighbours; edges lead from a context to the contexts of its successors. When the label of a context grows by a concept that a successor can read, the edge moves to the context of the larger core. A merge of two successors (a functional property) gives a successor with both cores and both roles, which replaces them; a successor that is the predecessor (an inverse functional property) gives the predecessor its core and the edge its roles. A tableau test builds a tree per concept instead, with a node per element, and nodes of different tests with the same label are built again.
+
+Why the result is the classification:
+
+- Sound: a context's label follows from its core, because every DL-clause is applied only where its body holds, with neighbours whose concepts follow from their cores, and every element with the core has them.
+- Complete: at the end, every edge leads to the context of the core that the source's final label gives, and every DL-clause is applied to every match of its body in a context and its neighbours. Unravelling the contexts along the edges gives a model of the ontology (in which merged successors are one), and a concept's context has exactly the concepts of an element of it.
+
+A DL-clause that the saturation doesn't support (a disjunction, a nominal, a datatype, an at-least restriction for more than one successor with at-most restrictions) makes the reasoner classify by tableau tests, as does a merge that it doesn't support (a successor through other roles than the reflexive ones that is the element itself). With the system property `org.semanticweb.HermiT.verifySaturation=true`, the reasoner classifies both ways and throws an exception if the hierarchies differ; the test suite passes that way, and the 192 Horn ontologies of the ORE 2015 classification corpus give the same hierarchies as by tableau tests or, where these didn't finish, as Konclude.
 
 ## Label lemmas
 
@@ -88,7 +101,7 @@ The test suite passes with blocking by prototype on, with all verify properties,
 
 ## Known issues
 
-- Three of the ontologies above (`ore_ont_9724`, `ore_ont_4669` and `ore_ont_1194`) still aren't classified within an hour: their models are large for other reasons.
+- Two of the ontologies above (`ore_ont_4669` and `ore_ont_1194`) still aren't classified within an hour. Both aren't Horn. `ore_ont_4669` defines 36,495 classes as `not (has_part some X)`, so every element of every model has each of them or a `has_part` successor. In `ore_ont_1194`, concepts go from the parts to the wholes through inverse properties of `part_of` and `starts`: the models of the tableau tests are large, and a saturation of its Horn part, with or without the parts' concepts in the cores, didn't finish either (millions of contexts, or thousands of conditions per concept).
 
 On the random test ontologies (3,000 with nominals, and 2,000 with many property axioms), HermiT gives the same results as this fork of JFact, and finishes on all of them within 20 seconds (since 1.4.6.519-eccenca.13), apart from those whose property axioms aren't regular, which it rejects. On 6,000 more random test ontologies without nominals, where label lemmas and blocking by prototype are used, HermiT gives the same results as JFact wherever both finish within 20 seconds; HermiT doesn't finish 3 of them, JFact 4.
 

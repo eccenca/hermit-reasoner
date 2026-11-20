@@ -260,6 +260,12 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
      */
     public boolean useBlockingByPrototype;
 
+    /**
+     * If true (the default), the atomic concepts of a Horn ontology without nominals, datatypes or description
+     * graphs are classified by saturation instead of a tableau test per concept (see SaturationClassification).
+     */
+    public boolean useSaturation;
+
     /**Create configuration.*/
     public Configuration() {
         warningMonitor=null;
@@ -283,6 +289,7 @@ public class Configuration implements Serializable,Cloneable,OWLReasonerConfigur
         switchExistentialStrategyForLargeModels=true;
         useLabelLemmas=true;
         useBlockingByPrototype=true;
+        useSaturation=true;
     }
     protected void setIndividualReuseStrategyReuseAlways(Set<? extends AtomicConcept> concepts) {
         parameters.put("IndividualReuseStrategy.reuseAlways",concepts);
