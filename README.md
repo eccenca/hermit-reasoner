@@ -1,13 +1,13 @@
 # HermiT, with fixes
 
-This is a fork of [HermiT](https://github.com/owlcs/hermit-reasoner), the OWL 2 DL reasoner, for OWLAPI 5, by eccenca GmbH. It fixes bugs that make HermiT 1.4.5.519 give wrong or incomplete results and makes it faster with many individuals, for use in eccenca-reasoner, the reasoner of the Corporate Memory plugin [cmem-plugin-reason](https://github.com/eccenca/cmem-plugin-reason). The changes are listed in [CHANGELOG.md](CHANGELOG.md).
+This is a fork of [HermiT](https://github.com/owlcs/hermit-reasoner), the OWL 2 DL reasoner, for OWLAPI 5, by eccenca GmbH. It fixes bugs that make HermiT 1.4.5.519 give wrong or incomplete results and makes it faster with many individuals and with large ontologies, for use in eccenca-reasoner, the reasoner of the Corporate Memory plugin [cmem-plugin-reason](https://github.com/eccenca/cmem-plugin-reason). The changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 It is based on the `master` branch of owlcs/hermit-reasoner at df7e00b9, which is HermiT 1.4.5.519 plus an unreleased fix of class expression simplification for OWLAPI 5. Each change is meant to be proposed upstream; once all of them are merged and released, this fork is no longer needed.
 
 ## Branches
 
 - `master`: upstream, unchanged.
-- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `develop`; some of them build on other changes to the same code, which their commit messages name. `perf-label-lemmas` and `perf-blocking-by-prototype` start from `develop`, as they build on several of them.
+- `run-wg-tests`: `master` with the test setup fixed, so that all tests run, including the W3C OWL 2 test cases on JDK 24 and later. Each change was made on a branch of its own from here, with a regression test where possible, and merged into `develop`; some of them build on other changes to the same code, which their commit messages name. `perf-label-lemmas`, `perf-blocking-by-prototype`, `perf-waiting-nodes` and `perf-horn-saturation` start from `develop`, as they build on several of them.
 - `develop`: `run-wg-tests` with all changes merged, plus this README and the changelog. Releases of the fork are built from here.
 
 ## Versions
@@ -22,13 +22,14 @@ mvn package
 
 The test suite passes. Test 11 of `OWLLinkTest.testBobTests` is left out: its test file `11.owl` has an empty `owl:unionOf` and `owl:intersectionOf`, which OWLAPI 5.5.1 can't load ([owlcs/owlapi#951](https://github.com/owlcs/owlapi/issues/951)). To build without running the tests, use `mvn package -DskipTests`.
 
-Five system properties check the faster ways of this fork against slower ones, which makes HermiT slow; the test suite passes with all of them:
+Six system properties check the faster ways of this fork against slower ones, which makes HermiT slow; the test suite passes with all of them:
 
 - `org.semanticweb.HermiT.verifyBlocking=true`: every update of the blocking status is checked against a computation from scratch.
 - `org.semanticweb.HermiT.verifyExistentials=true`: every search for existentials to expand is checked against all nodes.
 - `org.semanticweb.HermiT.verifyABoxModel=true`: every test that starts from the model of the ABox is done from scratch too, and the results are compared.
 - `org.semanticweb.HermiT.verifyTypesIndex=true`: every lookup of the concepts an individual is a known or possible instance of is checked against a search of the whole hierarchy.
 - `org.semanticweb.HermiT.verifyLemmas=true`: at every branching point, every node that waits for label lemmas is checked to have the lemmas of its prototype, and every model is checked to have no waiting node with existentials to expand.
+- `org.semanticweb.HermiT.verifySaturation=true`: every classification by saturation is done by tableau tests too, and the hierarchies are compared.
 
 ## Large models
 
@@ -40,7 +41,7 @@ Core blocking (`Configuration.blockingStrategyType` `SIMPLE_CORE` or `COMPLEX_CO
 
 On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't classify within the corpus time limit, or that no reasoner classified, with 1 hour and 16 GB each:
 
-| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | now, with blocking by prototype too | saturation of Horn ontologies (whole run) |
+| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | with blocking by prototype too | now, with saturation of Horn ontologies (whole run) |
 |---|---|---|---|---|---|---|
 | `ore_ont_9944` | out of memory | done, 22 s | done, 895 s | done, 6 s | done, 5 s | done, 3 s |
 | `ore_ont_11311` | out of memory | done, 13 s | done, 627 s | done, 5 s | done, 4 s | done, 3 s |
@@ -59,9 +60,9 @@ On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't cl
 
 Every hierarchy that was finished is the same as Konclude's. On the other 301 ontologies of the corpus, the version with the switch gives the same results as Konclude, where Konclude is right, and none takes more than twice as long as before. For `ore_ont_10621`, the test tool first ran out of memory writing the hierarchy, as it wrote an axiom for every pair of its 33,434 unsatisfiable classes; its times are from a run with that fixed.
 
-The last two columns are the time of the classification alone, with 12 GB (10 GB for `ore_ont_7246`), measured with a smaller tool that wrote no hierarchy for `ore_ont_10621` within the hour; the other hierarchies are the same as Konclude's. With label lemmas, the other 301 ontologies of the corpus give the same results as before, and the same as Konclude except for `ore_ont_9540`, where JFact gives the same hierarchy as HermiT; one, `ore_ont_10750`, takes 301 seconds instead of 218. With blocking by prototype too, the results are the same, the 298 that finish take 2,976 seconds instead of 3,583 with label lemmas alone, and `ore_ont_10750` takes 279 seconds.
+The two columns before the last are the time of the classification alone, with 12 GB (10 GB for `ore_ont_7246`), measured with a smaller tool that wrote no hierarchy for `ore_ont_10621` within the hour; the other hierarchies are the same as Konclude's. With label lemmas, the other 301 ontologies of the corpus give the same results as before, and the same as Konclude except for `ore_ont_9540`, where JFact gives the same hierarchy as HermiT; one, `ore_ont_10750`, takes 301 seconds instead of 218. With blocking by prototype too, the results are the same, the 298 that finish take 2,976 seconds instead of 3,583 with label lemmas alone, and `ore_ont_10750` takes 279 seconds.
 
-The column on the saturation is the time of the whole run of the test framework (loading, classification and writing the hierarchy), with 16 GB; the hierarchies are the same as Konclude's. The ontologies that aren't Horn are classified by tableau tests, as in the column before.
+The last column is the time of the whole run of the test framework (loading, classification and writing the hierarchy), with 16 GB; the hierarchies are the same as Konclude's. The ontologies that aren't Horn are classified by tableau tests, as in the column before.
 
 ## Classification by saturation
 
