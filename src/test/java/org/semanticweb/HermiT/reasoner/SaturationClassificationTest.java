@@ -1,7 +1,15 @@
 package org.semanticweb.HermiT.reasoner;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.semanticweb.HermiT.Configuration;
+import org.semanticweb.HermiT.Prefixes;
 import org.semanticweb.HermiT.hierarchy.SaturationClassification;
+import org.semanticweb.HermiT.hierarchy.SaturationClassification.Approximation;
+import org.semanticweb.HermiT.model.AtomicConcept;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.reasoner.InferenceType;
 
 @SuppressWarnings("javadoc")
@@ -127,10 +135,66 @@ public class SaturationClassificationTest extends AbstractReasonerTest {
         assertSubsumedBy("A","C",true);
     }
 
+    /** Every element is its own part through a reflexive property: an A has a part that is a B, and a D is an E. */
+    public void testReflexiveProperty() throws Exception {
+        loadOntologyWithAxioms("ReflexiveObjectProperty(:partOf) SubClassOf(:A :B) "
+            +"SubClassOf(ObjectSomeValuesFrom(:partOf :B) :C) SubClassOf(:D ObjectAllValuesFrom(:partOf :E))");
+        assertSameAsTableau();
+        assertSubsumedBy("A","C",true);
+        assertSubsumedBy("D","E",true);
+    }
+
     /** A part-of graph with definitions, as in ReasonerCoreBlockingTest. */
     public void testPartOfGraph() throws Exception {
         loadOntologyWithAxioms(ReasonerCoreBlockingTest.partOfGraph(25,3,1));
         assertSameAsTableau();
+    }
+
+    /**
+     * The subsumers of the lower approximation hold, and those that hold are subsumers in the upper approximation:
+     * disjunctions, an at-most-two restriction and an at-least-two restriction with at-most restrictions.
+     */
+    public void testApproximations() throws Exception {
+        loadOntologyWithAxioms("SubClassOf(:A ObjectUnionOf(:B :C)) SubClassOf(:B :D) SubClassOf(:C :D) "
+            +"SubClassOf(:E ObjectIntersectionOf(:A ObjectSomeValuesFrom(:r :F))) SubClassOf(ObjectSomeValuesFrom(:r :D) :G) "
+            +"SubClassOf(:H ObjectMaxCardinality(2 :s :K)) SubClassOf(:H ObjectSomeValuesFrom(:s ObjectIntersectionOf(:K :L))) "
+            +"SubClassOf(:M ObjectMinCardinality(2 :s :K)) SubClassOf(:M ObjectMaxCardinality(1 :s :K)) SubClassOf(:F :D)");
+        Configuration tableau=new Configuration();
+        tableau.useSaturation=false;
+        createReasoner(tableau,null);
+        m_reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+        Set<AtomicConcept> elements=new HashSet<>();
+        for (AtomicConcept concept : m_reasoner.getDLOntology().getAllAtomicConcepts())
+            if (!Prefixes.isInternalIRI(concept.getIRI()))
+                elements.add(concept);
+        SaturationClassification lower=new SaturationClassification(m_reasoner.getDLOntology(),Approximation.LOWER);
+        SaturationClassification upper=new SaturationClassification(m_reasoner.getDLOntology(),Approximation.UPPER);
+        lower.saturate(elements);
+        upper.saturate(elements);
+        boolean lowerDiffers=false;
+        for (AtomicConcept element : elements) {
+            OWLClass owlClass=m_dataFactory.getOWLClass(IRI.create(element.getIRI()));
+            boolean unsatisfiable=!m_reasoner.isSatisfiable(owlClass);
+            Set<AtomicConcept> subsumers=new HashSet<>();
+            m_reasoner.getSuperClasses(owlClass,false).entities().forEach(c -> subsumers.add(AtomicConcept.create(c.getIRI().toString())));
+            m_reasoner.getEquivalentClasses(owlClass).entities().forEach(c -> subsumers.add(AtomicConcept.create(c.getIRI().toString())));
+            subsumers.retainAll(elements);
+            Set<AtomicConcept> lowerSubsumers=lower.getSubsumers(element);
+            Set<AtomicConcept> upperSubsumers=upper.getSubsumers(element);
+            if (lowerSubsumers==null)
+                assertTrue(element.toString(),unsatisfiable);
+            else if (!unsatisfiable) {
+                lowerSubsumers.retainAll(elements);
+                assertTrue(element.toString(),subsumers.containsAll(lowerSubsumers));
+                lowerDiffers|=!lowerSubsumers.containsAll(subsumers);
+            }
+            if (upperSubsumers!=null) {
+                assertFalse(element.toString(),unsatisfiable);
+                assertTrue(element.toString(),upperSubsumers.containsAll(subsumers));
+            }
+        }
+        // A is a D only through the disjunction
+        assertTrue(lowerDiffers);
     }
 
     /** A disjunction isn't supported: the tableau classifies. */

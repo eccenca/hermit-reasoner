@@ -50,7 +50,18 @@ public class SaturationClassification {
     protected static final int EQUAL=3;
     protected static final int NEIGHBOUR_CONCEPT=4;
 
+    /** how a DL-ontology that isn't Horn, or has unsupported DL-clauses, is treated */
+    public enum Approximation {
+        /** it isn't supported */
+        NONE,
+        /** the DL-clauses are weakened: the subsumptions found hold */
+        LOWER,
+        /** the DL-clauses are strengthened: the subsumptions not found don't hold */
+        UPPER
+    }
+
     protected final DLOntology m_dlOntology;
+    protected final Approximation m_approximation;
     protected final Map<AtomicConcept,Integer> m_conceptIndexes;
     protected final List<AtomicConcept> m_concepts;
     protected final Map<AtomicRole,Integer> m_roleIndexes;
@@ -59,9 +70,15 @@ public class SaturationClassification {
     protected final Map<Integer,int[]> m_roleClosures;
     protected final List<Clause> m_clauses;
     protected final List<Clause> m_unconditionalClauses;
+    protected final List<Integer> m_reflexiveLiterals;
+    /** the roles from every element to itself, or null */
+    protected int[] m_reflexiveRoles;
+    /** true if a merge happened that the saturation doesn't support: the result is incomplete */
+    protected boolean m_incomplete;
     protected Clause[][] m_clausesByXConcept;
     protected ClauseVariable[][] m_variablesByYConcept;
     protected ClauseVariable[][] m_variablesByFirstRole;
+    protected ClauseVariable[][] m_variablesWithoutConceptsByFirstRole;
     protected boolean[] m_isYConcept;
     protected final Map<IntArrayKey,IntSet> m_relevantPredecessorConcepts;
     protected final Map<ContextKey,Context> m_contexts;
@@ -73,7 +90,16 @@ public class SaturationClassification {
      * @throws IllegalArgumentException if the DL-ontology isn't supported
      */
     public SaturationClassification(DLOntology dlOntology) {
+        this(dlOntology,Approximation.NONE);
+    }
+    /**
+     * @param dlOntology a DL-ontology
+     * @param approximation how DL-clauses that aren't supported are treated
+     * @throws IllegalArgumentException if the DL-ontology isn't supported without approximation
+     */
+    public SaturationClassification(DLOntology dlOntology,Approximation approximation) {
         m_dlOntology=dlOntology;
+        m_approximation=approximation;
         m_conceptIndexes=new HashMap<>();
         m_concepts=new ArrayList<>();
         m_roleIndexes=new HashMap<>();
@@ -81,17 +107,21 @@ public class SaturationClassification {
         m_roleClosures=new HashMap<>();
         m_clauses=new ArrayList<>();
         m_unconditionalClauses=new ArrayList<>();
+        m_reflexiveLiterals=new ArrayList<>();
         m_relevantPredecessorConcepts=new HashMap<>();
         m_contexts=new HashMap<>();
         m_queue=new ArrayDeque<>();
-        if (dlOntology.hasNominals() || dlOntology.hasDatatypes() || !dlOntology.getAllDescriptionGraphs().isEmpty() || !dlOntology.isHorn())
+        if (approximation==Approximation.NONE && (dlOntology.hasNominals() || dlOntology.hasDatatypes() || !dlOntology.getAllDescriptionGraphs().isEmpty() || !dlOntology.isHorn()))
             throw new IllegalArgumentException("The ontology has nominals, datatypes, description graphs or disjunctions.");
         conceptIndex(AtomicConcept.THING);
         conceptIndex(AtomicConcept.NOTHING);
         for (AtomicConcept atomicConcept : dlOntology.getAllAtomicConcepts())
             conceptIndex(atomicConcept);
         for (DLClause dlClause : dlOntology.getDLClauses())
-            compile(dlClause);
+            if (approximation==Approximation.NONE)
+                compile(dlClause);
+            else
+                compileApproximation(dlClause);
         buildIndexes();
     }
     /**
@@ -132,6 +162,56 @@ public class SaturationClassification {
 
     // compilation of the DL-clauses
 
+    /**
+     * Compiles a weaker (lower approximation) or stronger (upper approximation) Horn DL-clause instead of the
+     * given one, if that isn't supported. A weaker DL-clause is no DL-clause, or at-least-one instead of
+     * at-least-n; a stronger one has fewer body atoms, one of the disjuncts of the head, or an empty head.
+     */
+    protected void compileApproximation(DLClause dlClause) {
+        try {
+            compile(dlClause);
+            return;
+        }
+        catch (@SuppressWarnings("unused") IllegalArgumentException e) {
+            // approximated below
+        }
+        if (m_approximation==Approximation.LOWER)
+            return;
+        List<Atom> body=new ArrayList<>();
+        for (int atomIndex=0;atomIndex<dlClause.getBodyLength();atomIndex++) {
+            Atom atom=dlClause.getBodyAtom(atomIndex);
+            if ((atom.getDLPredicate() instanceof AtomicConcept || atom.getDLPredicate() instanceof AtomicRole) && allVariables(atom))
+                body.add(atom);
+        }
+        Atom[] bodyAtoms=body.toArray(new Atom[0]);
+        for (int headIndex=0;headIndex<dlClause.getHeadLength();headIndex++) {
+            Atom head=dlClause.getHeadAtom(headIndex);
+            if (head.getDLPredicate() instanceof AnnotatedEquality)
+                head=Atom.create(Equality.INSTANCE,head.getArgument(0),head.getArgument(1));
+            if (!allVariables(head))
+                continue;
+            try {
+                compile(DLClause.create(new Atom[] { head },bodyAtoms));
+                return;
+            }
+            catch (@SuppressWarnings("unused") IllegalArgumentException e) {
+                // the next disjunct
+            }
+        }
+        try {
+            compile(DLClause.create(new Atom[0],bodyAtoms));
+        }
+        catch (@SuppressWarnings("unused") IllegalArgumentException e) {
+            // a body that isn't supported: the strongest DL-clause, "everything is unsatisfiable", isn't useful
+            throw new IllegalArgumentException("No upper approximation of the DL-clause "+dlClause);
+        }
+    }
+    protected static boolean allVariables(Atom atom) {
+        for (int argumentIndex=0;argumentIndex<atom.getArity();argumentIndex++)
+            if (!(atom.getArgument(argumentIndex) instanceof Variable))
+                return false;
+        return true;
+    }
     protected static IllegalArgumentException unsupported(DLClause dlClause) {
         return new IllegalArgumentException("Unsupported DL-clause: "+dlClause);
     }
@@ -139,6 +219,14 @@ public class SaturationClassification {
         if (dlClause.getHeadLength()>1)
             throw unsupported(dlClause);
         Variable x=Variable.create("X");
+        // a reflexive role: every element is its own neighbour through it
+        if (dlClause.getHeadLength()==1 && dlClause.getHeadAtom(0).getDLPredicate() instanceof AtomicRole && x.equals(dlClause.getHeadAtom(0).getArgument(0)) && x.equals(dlClause.getHeadAtom(0).getArgument(1))
+            && (dlClause.getBodyLength()==0 || (dlClause.getBodyLength()==1 && dlClause.getBodyAtom(0).getDLPredicate().equals(AtomicConcept.THING)))) {
+            int literal=roleLiteral((AtomicRole)dlClause.getHeadAtom(0).getDLPredicate());
+            m_reflexiveLiterals.add(Integer.valueOf(literal));
+            m_reflexiveLiterals.add(Integer.valueOf(literal^1));
+            return;
+        }
         // a role inclusion
         if (dlClause.getHeadLength()==1 && dlClause.getHeadAtom(0).getDLPredicate() instanceof AtomicRole) {
             Atom head=dlClause.getHeadAtom(0);
@@ -215,8 +303,9 @@ public class SaturationClassification {
                 AtLeastConcept atLeast=(AtLeastConcept)predicate;
                 if (!x.equals(head.getArgument(0)) || !(atLeast.getToConcept() instanceof AtomicConcept) || atLeast.getNumber()<1)
                     throw unsupported(dlClause);
-                // n successors with the same filler can be one, unless at-most restrictions count them
-                if (atLeast.getNumber()>1 && m_dlOntology.hasAtMostRestrictions())
+                // n successors with the same filler can be one, unless at-most restrictions count them; one is
+                // weaker than n
+                if (atLeast.getNumber()>1 && m_dlOntology.hasAtMostRestrictions() && m_approximation!=Approximation.LOWER)
                     throw unsupported(dlClause);
                 clause.m_headType=EXISTS;
                 clause.m_headConcept=conceptIndex((AtomicConcept)atLeast.getToConcept());
@@ -276,9 +365,11 @@ public class SaturationClassification {
     protected void buildIndexes() {
         int numberOfConcepts=m_concepts.size();
         int numberOfLiterals=m_roleInclusions.size();
+        m_reflexiveRoles=m_reflexiveLiterals.isEmpty() ? null : roleClosure(toSortedArray(m_reflexiveLiterals));
         List<Clause>[] byXConcept=new List[numberOfConcepts];
         List<ClauseVariable>[] byYConcept=new List[numberOfConcepts];
         List<ClauseVariable>[] byFirstRole=new List[numberOfLiterals];
+        List<ClauseVariable>[] withoutConceptsByFirstRole=new List[numberOfLiterals];
         m_isYConcept=new boolean[numberOfConcepts];
         for (Clause clause : m_clauses) {
             if (clause.m_xConcepts.length==0 && clause.m_yVariables.length==0)
@@ -291,17 +382,23 @@ public class SaturationClassification {
                     m_isYConcept[concept]=true;
                 }
                 add(byFirstRole,variable.m_roles[0],variable);
+                if (variable.m_concepts.length==0)
+                    add(withoutConceptsByFirstRole,variable.m_roles[0],variable);
             }
         }
         m_clausesByXConcept=new Clause[numberOfConcepts][];
         m_variablesByYConcept=new ClauseVariable[numberOfConcepts][];
         m_variablesByFirstRole=new ClauseVariable[numberOfLiterals][];
+        m_variablesWithoutConceptsByFirstRole=new ClauseVariable[numberOfLiterals][];
         for (int index=0;index<numberOfConcepts;index++) {
             m_clausesByXConcept[index]=byXConcept[index]==null ? new Clause[0] : byXConcept[index].toArray(new Clause[0]);
             m_variablesByYConcept[index]=byYConcept[index]==null ? new ClauseVariable[0] : byYConcept[index].toArray(new ClauseVariable[0]);
         }
         for (int index=0;index<numberOfLiterals;index++)
+        {
             m_variablesByFirstRole[index]=byFirstRole[index]==null ? new ClauseVariable[0] : byFirstRole[index].toArray(new ClauseVariable[0]);
+            m_variablesWithoutConceptsByFirstRole[index]=withoutConceptsByFirstRole[index]==null ? new ClauseVariable[0] : withoutConceptsByFirstRole[index].toArray(new ClauseVariable[0]);
+        }
     }
     protected static <T> void add(List<T>[] lists,int index,T element) {
         if (lists[index]==null)
@@ -408,12 +505,14 @@ public class SaturationClassification {
      * @param bottomElement owl:Nothing
      * @param elements the concepts to classify, with owl:Thing and owl:Nothing
      * @param progressMonitor progress monitor
-     * @return the hierarchy
+     * @return the hierarchy, or null if the saturation met a merge that it doesn't support
      */
     public Hierarchy<AtomicConcept> classify(AtomicConcept topElement,AtomicConcept bottomElement,Set<AtomicConcept> elements,ClassificationProgressMonitor progressMonitor) {
         Set<AtomicConcept> concepts=new HashSet<>(elements);
         concepts.remove(bottomElement);
         saturate(concepts);
+        if (m_incomplete)
+            return null;
         if (getSubsumers(topElement)==null)
             return Hierarchy.emptyHierarchy(elements,topElement,bottomElement);
         Map<AtomicConcept,GraphNode<AtomicConcept>> allSubsumers=new HashMap<>();
@@ -474,6 +573,8 @@ public class SaturationClassification {
         Context context=m_contexts.get(key);
         if (context==null) {
             context=new Context(core,predecessorRoles,predecessorConcepts);
+            if (m_reflexiveRoles!=null)
+                context.m_self=new Self(m_reflexiveRoles,context);
             m_contexts.put(key,context);
             addConcept(context,0);
             for (int concept : core)
@@ -482,6 +583,8 @@ public class SaturationClassification {
                 tryClause(context,clause,-1,null);
             if (context.m_predecessor!=null)
                 context.m_newNeighbours.add(context.m_predecessor);
+            if (context.m_self!=null)
+                context.m_newNeighbours.add(context.m_self);
             schedule(context);
         }
         return context;
@@ -526,6 +629,8 @@ public class SaturationClassification {
                             edge.m_pending=true;
                             context.m_pendingEdges.add(edge);
                         }
+                    if (context.m_self!=null)
+                        context.m_neighbourConcepts.add(new NeighbourConcept(context.m_self,null,concept));
                     // the predecessors may match DL-clauses with it
                     for (Edge edge : context.m_incoming)
                         if (edge.m_target==context) {
@@ -536,15 +641,33 @@ public class SaturationClassification {
             }
             else if (!context.m_neighbourConcepts.isEmpty()) {
                 NeighbourConcept neighbourConcept=context.m_neighbourConcepts.remove(context.m_neighbourConcepts.size()-1);
-                if (neighbourConcept.m_edge.m_target==neighbourConcept.m_target && neighbourConcept.m_edge.m_mergedInto==null)
+                Neighbour neighbour=neighbourConcept.m_neighbour;
+                if (!(neighbour instanceof Edge) || (((Edge)neighbour).m_target==neighbourConcept.m_target && ((Edge)neighbour).m_mergedInto==null))
                     for (ClauseVariable variable : m_variablesByYConcept[neighbourConcept.m_concept])
-                        tryClause(context,variable.m_clause,variable.m_index,neighbourConcept.m_edge);
+                        tryClause(context,variable.m_clause,variable.m_index,neighbour);
             }
             else if (!context.m_newNeighbours.isEmpty()) {
                 Neighbour neighbour=context.m_newNeighbours.remove(context.m_newNeighbours.size()-1);
+                // the DL-clauses with a neighbour variable that the neighbour matches, found through its roles or,
+                // if that is fewer, through its concepts
+                int byRoles=0;
                 for (int literal : neighbour.m_roles)
-                    for (ClauseVariable variable : m_variablesByFirstRole[literal])
-                        tryClause(context,variable.m_clause,variable.m_index,neighbour);
+                    byRoles+=m_variablesByFirstRole[literal].length;
+                int[] concepts=neighbour.concepts();
+                if (concepts.length<byRoles) {
+                    for (int concept : concepts)
+                        if (concept<m_variablesByYConcept.length)
+                            for (ClauseVariable variable : m_variablesByYConcept[concept])
+                                if (variable.m_concepts[0]==concept)
+                                    tryClause(context,variable.m_clause,variable.m_index,neighbour);
+                    for (int literal : neighbour.m_roles)
+                        for (ClauseVariable variable : m_variablesWithoutConceptsByFirstRole[literal])
+                            tryClause(context,variable.m_clause,variable.m_index,neighbour);
+                }
+                else
+                    for (int literal : neighbour.m_roles)
+                        for (ClauseVariable variable : m_variablesByFirstRole[literal])
+                            tryClause(context,variable.m_clause,variable.m_index,neighbour);
             }
             else if (!context.m_pendingEdges.isEmpty()) {
                 // the edges get their targets once the label of the context is complete for now, so that the
@@ -568,9 +691,15 @@ public class SaturationClassification {
         int[] predecessorRoles=inverse(edge.m_roles);
         IntSet relevant=edge.m_relevant;
         List<Integer> predecessorConcepts=new ArrayList<>();
-        for (int concept : relevant.toArray())
-            if (context.m_label.contains(concept))
-                predecessorConcepts.add(Integer.valueOf(concept));
+        if (relevant.size()<context.m_label.size()) {
+            for (int concept : relevant.toArray())
+                if (context.m_label.contains(concept))
+                    predecessorConcepts.add(Integer.valueOf(concept));
+        }
+        else
+            for (int concept : context.m_label.toArray())
+                if (relevant.contains(concept))
+                    predecessorConcepts.add(Integer.valueOf(concept));
         Context target=getContext(edge.m_core,predecessorRoles,toSortedArray(predecessorConcepts));
         if (target==edge.m_target)
             return;
@@ -692,6 +821,13 @@ public class SaturationClassification {
             if (stop)
                 return true;
         }
+        if (context.m_self!=null && matches(variable,context.m_self)) {
+            assignment[variableIndex]=context.m_self;
+            boolean stop=match(context,clause,assignment,variableIndex+1);
+            assignment[variableIndex]=null;
+            if (stop)
+                return true;
+        }
         List<Edge> candidates=context.m_neighboursByRole.get(Integer.valueOf(firstRole));
         if (candidates!=null)
             for (int index=0;index<candidates.size();index++) {
@@ -745,6 +881,8 @@ public class SaturationClassification {
             return;
         if (neighbour instanceof Predecessor)
             addPredecessorConcept(context,concept);
+        else if (neighbour instanceof Self)
+            addConcept(context,concept);
         else {
             Edge edge=(Edge)neighbour;
             if (edge.m_mergedInto!=null)
@@ -757,6 +895,21 @@ public class SaturationClassification {
     protected void merge(Context context,Neighbour first,Neighbour second) {
         if (first==second)
             return;
+        if (first instanceof Self || second instanceof Self) {
+            Neighbour other=first instanceof Self ? second : first;
+            // a successor that is the element itself: the element gets its core; roles to itself other than the
+            // reflexive ones, or an element that is its own predecessor, aren't supported
+            if (other instanceof Edge) {
+                Edge edge=(Edge)other;
+                for (int concept : edge.m_core)
+                    addConcept(context,concept);
+                if (!containsAll(m_reflexiveRoles,edge.m_roles))
+                    m_incomplete=true;
+            }
+            else
+                m_incomplete=true;
+            return;
+        }
         if (first instanceof Edge && second instanceof Edge) {
             // the merged successor replaces both: its label contains theirs, as its core and its roles contain
             // theirs; without that, n successors through a functional role made 2^n merged ones
@@ -823,6 +976,24 @@ public class SaturationClassification {
             m_roles=roles;
         }
         protected abstract boolean hasConcept(int concept);
+        /** @return the concepts of the neighbour */
+        protected abstract int[] concepts();
+    }
+    protected static final class Self extends Neighbour {
+        protected final Context m_context;
+
+        protected Self(int[] roles,Context context) {
+            super(roles);
+            m_context=context;
+        }
+        @Override
+        protected boolean hasConcept(int concept) {
+            return m_context.m_label.contains(concept);
+        }
+        @Override
+        protected int[] concepts() {
+            return m_context.m_label.toArray();
+        }
     }
     protected static final class Predecessor extends Neighbour {
         protected final int[] m_concepts;
@@ -834,6 +1005,12 @@ public class SaturationClassification {
         @Override
         protected boolean hasConcept(int concept) {
             return concept==0 || Arrays.binarySearch(m_concepts,concept)>=0;
+        }
+        @Override
+        protected int[] concepts() {
+            int[] concepts=Arrays.copyOf(m_concepts,m_concepts.length+1);
+            concepts[m_concepts.length]=0;
+            return concepts;
         }
     }
     protected static final class Edge extends Neighbour {
@@ -856,14 +1033,18 @@ public class SaturationClassification {
         protected boolean hasConcept(int concept) {
             return m_target.m_unsatisfiable || m_target.m_label.contains(concept);
         }
+        @Override
+        protected int[] concepts() {
+            return m_target.m_label.toArray();
+        }
     }
     protected static final class NeighbourConcept {
-        protected final Edge m_edge;
+        protected final Neighbour m_neighbour;
         protected final Context m_target;
         protected final int m_concept;
 
-        protected NeighbourConcept(Edge edge,Context target,int concept) {
-            m_edge=edge;
+        protected NeighbourConcept(Neighbour neighbour,Context target,int concept) {
+            m_neighbour=neighbour;
             m_target=target;
             m_concept=concept;
         }
@@ -871,6 +1052,7 @@ public class SaturationClassification {
     protected static final class Context {
         protected final int[] m_core;
         protected final Predecessor m_predecessor;
+        protected Self m_self;
         protected final IntSet m_label;
         protected boolean m_unsatisfiable;
         protected final List<Edge> m_edges;

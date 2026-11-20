@@ -948,8 +948,9 @@ public class Reasoner implements OWLReasoner {
                         }
                     };
                     SaturationClassification saturation=createSaturationClassification();
-                    if (saturation!=null) {
+                    if (saturation!=null)
                         m_atomicConceptHierarchy=saturation.classify(AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,progressMonitor);
+                    if (m_atomicConceptHierarchy!=null) {
                         if (SaturationClassification.VERIFY) {
                             Hierarchy<AtomicConcept> tableauHierarchy=classifyAtomicConcepts(getTableau(),progressMonitor,AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,m_configuration.forceQuasiOrderClassification);
                             String difference=SaturationClassification.difference(tableauHierarchy,m_atomicConceptHierarchy);
@@ -958,6 +959,7 @@ public class Reasoner implements OWLReasoner {
                         }
                     }
                     else
+                        // no saturation, or one that met a merge that it doesn't support
                         m_atomicConceptHierarchy=classifyAtomicConcepts(getTableau(),progressMonitor,AtomicConcept.THING,AtomicConcept.NOTHING,relevantAtomicConcepts,m_configuration.forceQuasiOrderClassification);
                     if (m_instanceManager!=null)
                         m_instanceManager.setToClassifiedConceptHierarchy(m_atomicConceptHierarchy);
