@@ -41,7 +41,7 @@ Core blocking (`Configuration.blockingStrategyType` `SIMPLE_CORE` or `COMPLEX_CO
 
 On the 14 ontologies of the ORE 2015 classification corpus that HermiT didn't classify within the corpus time limit, or that no reasoner classified, with 1 hour and 16 GB each:
 
-| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | with blocking by prototype too | now, with saturation of Horn ontologies (whole run) |
+| ontology | 1.4.6.519-eccenca.13 | with the switch | core blocking, with the validation changes | with label lemmas | with blocking by prototype too | 1.4.6.519-eccenca.14, with saturation of Horn ontologies (whole run) |
 |---|---|---|---|---|---|---|
 | `ore_ont_9944` | out of memory | done, 22 s | done, 895 s | done, 6 s | done, 5 s | done, 3 s |
 | `ore_ont_11311` | out of memory | done, 13 s | done, 627 s | done, 5 s | done, 4 s | done, 3 s |
