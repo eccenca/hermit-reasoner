@@ -7,7 +7,7 @@ changes are in the commit history.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [1.4.6.519-eccenca.14] 2026-11-30
 
 ### Added
 
