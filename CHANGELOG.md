@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `LICENSE`, a copy of `lgpl-3.0.txt`, so that GitHub and other tools that look for that file name recognise the LGPL 3.0 of HermiT. The license itself doesn't change, and `lgpl-3.0.txt` and `gpl.txt` stay as they are.
 - The license header of HermiT, with eccenca GmbH as the copyright holder, in the 27 files that this fork added and that had none. The files inherited from upstream are left as they are, among them the 51 of the bundled JAutomata package (`rationals`), which is third-party code under LGPL 2.1.
+- `Taskfile.yaml` for the local build: `task build` builds the jars without running the tests, `task test` runs the test suite, and `task check` does both; `task version` and `task release-notes` print the version and the section of this changelog that belongs to it. `task` alone lists them. It needs [Task](https://taskfile.dev/), Java 25 (the Java version of the environment this reasoner runs in) and Maven 3.9 or later.
+- A GitHub Actions pipeline that runs `task check` on every push to `develop` and on every pull request, and keeps the jars of the run for 90 days. A tag `hermit-<version>` publishes the artifacts to the GitHub package registry of this repository and creates a release whose notes are the section of this changelog of that version. The tests are not repeated when the build of the same commit is already green; when the commit and the tag are pushed together, the release waits for that build.
+
+### Changed
+
+- The artifacts are published to the GitHub package registry of this repository (`https://maven.pkg.github.com/eccenca/hermit-reasoner`) instead of the Sonatype OSS repository, which has been shut down. Resolving them needs a token with the `read:packages` scope. The `nexus-staging-maven-plugin` of the `release` profile, which deployed to that repository, is removed.
+
+### Removed
+
+- `.travis.yml`: it built a `HermiT-mvn` directory that this repository does not have, with JDK 6 and 7, and the pipeline above replaces it.
 
 ## [1.4.6.519-eccenca.14] 2026-11-30
 

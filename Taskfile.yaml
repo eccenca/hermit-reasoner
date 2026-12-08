@@ -1,0 +1,70 @@
+---
+version: '3'
+
+vars:
+  # batch mode without the download progress spam, locally as well as in the pipeline
+  MVN: mvn -B -ntp
+
+tasks:
+
+  default:
+    desc: List the available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  build:
+    desc: Build the jar, the sources jar and the javadoc jar, without running the tests
+    deps: [tools]
+    cmds:
+      # verify, not package: the sources jar is attached in the verify phase
+      - '{{.MVN}} verify -DskipTests'
+
+  test:
+    desc: Run the test suite
+    deps: [tools]
+    cmds:
+      - '{{.MVN}} test'
+
+  check:
+    desc: Build everything and run the test suite
+    deps: [tools]
+    cmds:
+      - '{{.MVN}} verify'
+
+  clean:
+    desc: Remove the build output
+    cmds:
+      - '{{.MVN}} clean'
+
+  publish:
+    desc: Deploy the artifacts to the GitHub package registry (the pipeline runs this)
+    deps: [tools]
+    cmds:
+      - '{{.MVN}} deploy -DskipTests'
+
+  version:
+    desc: Print the version of this project
+    silent: true
+    cmds:
+      - '{{.MVN}} help:evaluate -Dexpression=project.version -q -DforceStdout'
+
+  release-notes:
+    desc: Print the section of CHANGELOG.md of the current version
+    silent: true
+    vars:
+      VERSION:
+        sh: mvn -B -ntp help:evaluate -Dexpression=project.version -q -DforceStdout
+    cmds:
+      - >
+        awk -v v="## [{{.VERSION}}]"
+        'index($0, v) == 1 { f = 1; print; next } /^## / { f = 0 } f'
+        CHANGELOG.md
+
+  tools:
+    internal: true
+    preconditions:
+      - sh: java -version 2>&1 | grep -qE 'version "(2[5-9]|[3-9][0-9])\.'
+        msg: Java 25 or later is required - the target environment runs Temurin 25.
+      - sh: mvn -v 2>&1 | grep -qE 'Apache Maven (3\.(9|[1-9][0-9])|[4-9])'
+        msg: Maven 3.9 or later is required.
