@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `LICENSE`, a copy of `lgpl-3.0.txt`, so that GitHub and other tools that look for that file name recognise the LGPL 3.0 of HermiT. The license itself doesn't change, and `lgpl-3.0.txt` and `gpl.txt` stay as they are.
+- The license header of HermiT, with eccenca GmbH as the copyright holder, in the 27 files that this fork added and that had none. The files inherited from upstream are left as they are, among them the 51 of the bundled JAutomata package (`rationals`), which is third-party code under LGPL 2.1.
+
 ## [1.4.6.519-eccenca.14] 2026-11-30
 
 ### Added
